@@ -1,4 +1,4 @@
-package org.example.easydriver.dto.driver;
+package org.example.easydriver.dto.Driver;
 
 
 import jakarta.validation.constraints.Email;

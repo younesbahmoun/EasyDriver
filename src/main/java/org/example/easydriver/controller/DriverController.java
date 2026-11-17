@@ -3,9 +3,9 @@ package org.example.easydriver.controller;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.example.easydriver.dto.driver.DriverCreateRequest;
-import org.example.easydriver.dto.driver.DriverResponse;
-import org.example.easydriver.dto.driver.DriverUpdateRequest;
+import org.example.easydriver.dto.Driver.DriverCreateRequest;
+import org.example.easydriver.dto.Driver.DriverResponse;
+import org.example.easydriver.dto.Driver.DriverUpdateRequest;
 import org.example.easydriver.service.interfaces.DriverService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;

@@ -1,8 +1,8 @@
 package org.example.easydriver.service.interfaces;
 
-import org.example.easydriver.dto.driver.DriverCreateRequest;
-import org.example.easydriver.dto.driver.DriverResponse;
-import org.example.easydriver.dto.driver.DriverUpdateRequest;
+import org.example.easydriver.dto.Driver.DriverCreateRequest;
+import org.example.easydriver.dto.Driver.DriverResponse;
+import org.example.easydriver.dto.Driver.DriverUpdateRequest;
 
 import java.util.List;
 

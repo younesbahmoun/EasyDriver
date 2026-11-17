@@ -2,9 +2,9 @@ package org.example.easydriver.service.impl;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.example.easydriver.dto.driver.DriverCreateRequest;
-import org.example.easydriver.dto.driver.DriverResponse;
-import org.example.easydriver.dto.driver.DriverUpdateRequest;
+import org.example.easydriver.dto.Driver.DriverCreateRequest;
+import org.example.easydriver.dto.Driver.DriverResponse;
+import org.example.easydriver.dto.Driver.DriverUpdateRequest;
 import org.example.easydriver.entity.Driver;
 import org.example.easydriver.exception.DuplicateResourceException;
 import org.example.easydriver.exception.ResourceNotFoundException;

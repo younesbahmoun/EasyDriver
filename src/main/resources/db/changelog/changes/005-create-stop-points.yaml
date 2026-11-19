@@ -1,0 +1,71 @@
+
+databaseChangeLog:
+  - changeSet:
+      id: 005-create-stop-points
+      author: younes
+      changes:
+        - createTable:
+            tableName: stop_points
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_stop_points
+                    nullable: false
+
+              - column:
+                  name: city
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: stop_order
+                  type: INTEGER
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: passage_time
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: price_from_departure
+                  type: DECIMAL(10,2)
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: trip_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_stop_points_trip
+                    references: trips(id)
+
+        - addUniqueConstraint:
+            tableName: stop_points
+            columnNames: trip_id, stop_order
+            constraintName: uk_stop_points_trip_order
+
+        - addUniqueConstraint:
+            tableName: stop_points
+            columnNames: trip_id, city
+            constraintName: uk_stop_points_trip_city
+
+        - sql:
+            sql: |
+              ALTER TABLE stop_points
+              ADD CONSTRAINT ck_stop_points_order
+              CHECK (stop_order >= 0);
+
+        - sql:
+            sql: |
+              ALTER TABLE stop_points
+              ADD CONSTRAINT ck_stop_points_price
+              CHECK (price_from_departure >= 0);

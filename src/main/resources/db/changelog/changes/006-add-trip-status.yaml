@@ -1,0 +1,20 @@
+databaseChangeLog:
+  - changeSet:
+      id: 006-add-trip-status
+      author: younes
+      changes:
+        - addColumn:
+            tableName: trips
+            columns:
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: PUBLISHED
+                  constraints:
+                    nullable: false
+
+        - sql:
+            sql: |
+              ALTER TABLE trips
+              ADD CONSTRAINT ck_trips_status
+              CHECK (status IN ('PUBLISHED', 'FULL', 'COMPLETED', 'CANCELLED'));

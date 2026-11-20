@@ -3,6 +3,10 @@ package org.example.easydriver.repository;
 
 import jakarta.persistence.LockModeType;
 import org.example.easydriver.entity.Trip;
+import org.example.easydriver.enums.TripStatus;
+import org.example.easydriver.repository.projection.TripSearchProjection;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -10,6 +14,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -28,5 +34,7 @@ public interface TripRepository extends JpaRepository<Trip, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT t FROM Trip t WHERE t.id = :id")
     Optional<Trip> findByIdForUpdate(@Param("id") Long id);
+
+    boolean existsByVehicleId(Long vehicleId);
 }
 

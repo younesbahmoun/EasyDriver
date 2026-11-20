@@ -7,10 +7,12 @@ import org.example.easydriver.dto.Vehicle.VehicleResponse;
 import org.example.easydriver.dto.Vehicle.VehicleUpdateRequest;
 import org.example.easydriver.entity.Driver;
 import org.example.easydriver.entity.Vehicle;
+import org.example.easydriver.exception.BusinessRuleException;
 import org.example.easydriver.exception.DuplicateResourceException;
 import org.example.easydriver.exception.ResourceNotFoundException;
 import org.example.easydriver.mapper.VehicleMapper;
 import org.example.easydriver.repository.DriverRepository;
+import org.example.easydriver.repository.TripRepository;
 import org.example.easydriver.repository.VehicleRepository;
 import org.example.easydriver.service.interfaces.VehicleService;
 import org.springframework.stereotype.Service;
@@ -26,6 +28,7 @@ public class VehicleServiceImpl implements VehicleService {
 
     private final VehicleRepository vehicleRepository;
     private final DriverRepository driverRepository;
+    private final TripRepository tripRepository;
     private final VehicleMapper vehicleMapper;
 
     @Override
@@ -108,11 +111,16 @@ public class VehicleServiceImpl implements VehicleService {
     }
 
     @Override
+    @Transactional
     public void delete(Long id) {
 
         log.info("Deleting vehicle with id: {}", id);
 
         Vehicle vehicle = findVehicleById(id);
+
+        if (tripRepository.existsByVehicleId(id)) {
+            throw new BusinessRuleException("Cannot delete vehicle because it is associated with one or more trips.");
+        }
 
         vehicleRepository.delete(vehicle);
 

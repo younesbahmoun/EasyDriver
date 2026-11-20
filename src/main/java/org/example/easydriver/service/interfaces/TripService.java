@@ -13,5 +13,9 @@ public interface TripService {
     TripResponse getById(Long id);
 
     List<TripResponse> getMyTrips(Long driverId);
+
+    void cancel(Long tripId, Long driverId);
+
+    void complete(Long tripId, Long driverId);
 }
 

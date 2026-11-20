@@ -5,7 +5,10 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.example.easydriver.dto.Trip.TripCreateRequest;
 import org.example.easydriver.dto.Trip.TripResponse;
+import org.example.easydriver.dto.Trip.TripSearchRequest;
+import org.example.easydriver.dto.Trip.TripSearchResponse;
 import org.example.easydriver.service.interfaces.TripService;
+import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -34,10 +37,23 @@ public class TripController {
     }
 
     @GetMapping("/driver/{driverId}")
-    public ResponseEntity<List<TripResponse>> getMyTrips(
-            @PathVariable Long driverId
-    ) {
+    public ResponseEntity<List<TripResponse>> getMyTrips(@PathVariable Long driverId) {
+
         return ResponseEntity.ok(tripService.getMyTrips(driverId));
+    }
+
+    @PatchMapping("/{tripId}/cancel")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancel(@PathVariable Long tripId, @RequestParam Long driverId) {
+
+        tripService.cancel(tripId, driverId);
+    }
+
+    @PatchMapping("/{tripId}/complete")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void complete(@PathVariable Long tripId, @RequestParam Long driverId) {
+
+        tripService.complete(tripId, driverId);
     }
 }
 

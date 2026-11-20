@@ -3,6 +3,7 @@ package org.example.easydriver.repository;
 import org.example.easydriver.entity.Reservation;
 import org.example.easydriver.enums.ReservationStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -34,4 +35,17 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     List<Reservation> findByPassengerIdOrderByCreatedAtDesc(Long passengerId);
 
     Optional<Reservation> findByIdAndPassengerId(Long id, Long passengerId);
+
+    @Modifying
+    @Query("""
+    UPDATE Reservation r
+    SET r.status = :cancelledStatus
+    WHERE r.trip.id = :tripId
+      AND r.status = :confirmedStatus
+    """)
+    int cancelConfirmedReservations(
+            @Param("tripId") Long tripId,
+            @Param("confirmedStatus") ReservationStatus confirmedStatus,
+            @Param("cancelledStatus") ReservationStatus cancelledStatus
+    );
 }

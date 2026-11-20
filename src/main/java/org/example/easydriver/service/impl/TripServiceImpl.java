@@ -6,15 +6,25 @@ import lombok.extern.slf4j.Slf4j;
 import org.example.easydriver.dto.StopPoint.StopPointCreateRequest;
 import org.example.easydriver.dto.Trip.TripCreateRequest;
 import org.example.easydriver.dto.Trip.TripResponse;
+import org.example.easydriver.dto.Trip.TripSearchRequest;
+import org.example.easydriver.dto.Trip.TripSearchResponse;
 import org.example.easydriver.entity.StopPoint;
 import org.example.easydriver.entity.Trip;
 import org.example.easydriver.entity.Vehicle;
+import org.example.easydriver.enums.ReservationStatus;
+import org.example.easydriver.enums.TripStatus;
+import org.example.easydriver.exception.AccessDeniedException;
 import org.example.easydriver.exception.BusinessRuleException;
 import org.example.easydriver.exception.ResourceNotFoundException;
 import org.example.easydriver.mapper.TripMapper;
+import org.example.easydriver.repository.ReservationRepository;
 import org.example.easydriver.repository.TripRepository;
 import org.example.easydriver.repository.VehicleRepository;
+import org.example.easydriver.repository.projection.TripSearchProjection;
 import org.example.easydriver.service.interfaces.TripService;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,6 +41,7 @@ public class TripServiceImpl implements TripService {
 
     private final TripRepository tripRepository;
     private final VehicleRepository vehicleRepository;
+    private final ReservationRepository reservationRepository;
     private final TripMapper tripMapper;
 
     @Override
@@ -160,6 +171,109 @@ public class TripServiceImpl implements TripService {
                 throw new BusinessRuleException("Stop point prices must be strictly increasing.");
             }
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<TripSearchResponse> searchTrips(TripSearchRequest request, int page, int size) {
+
+        if (page < 0 || size < 1 || size > 100) {
+            throw new BusinessRuleException("Invalid pagination parameters.");
+        }
+
+        if (request.departureCity().trim().equalsIgnoreCase(request.arrivalCity().trim())) {
+            throw new BusinessRuleException("Departure city and arrival city must be different.");
+        }
+
+        LocalDateTime startDate = request.date().atStartOfDay();
+        LocalDateTime endDate = request.date().plusDays(1).atStartOfDay();
+
+        Pageable pageable = PageRequest.of(page, size);
+
+        Page<TripSearchProjection> results = tripRepository.searchTrips(
+                request.departureCity(),
+                request.arrivalCity(),
+                startDate,
+                endDate,
+                request.maxPrice(),
+                TripStatus.PUBLISHED,
+                pageable
+        );
+
+        return results.map(result -> new TripSearchResponse(
+                result.getTripId(),
+                result.getVehicleId(),
+                result.getDriverId(),
+                result.getAvailableSeats(),
+                result.getDepartureCity(),
+                result.getArrivalCity(),
+                result.getDepartureTime(),
+                result.getArrivalTime(),
+                result.getSegmentPrice()
+        ));
+    }
+
+    @Override
+    @Transactional
+    public void cancel(Long tripId, Long driverId) {
+
+        log.info("Cancelling trip with id: {}", tripId);
+
+        Trip trip = getTripForDriver(tripId, driverId);
+
+        if (trip.getStatus() != TripStatus.PUBLISHED && trip.getStatus() != TripStatus.FULL) {
+            throw new BusinessRuleException(
+                    "Only published or full trips can be cancelled."
+            );
+        }
+
+        reservationRepository.cancelConfirmedReservations(
+                tripId,
+                ReservationStatus.CONFIRMED,
+                ReservationStatus.CANCELLED
+        );
+
+        trip.setStatus(TripStatus.CANCELLED);
+
+        log.info("Trip cancelled successfully with id: {}", tripId);
+    }
+
+    @Override
+    @Transactional
+    public void complete(Long tripId, Long driverId) {
+
+        log.info("Completing trip with id: {}", tripId);
+
+        Trip trip = getTripForDriver(tripId, driverId);
+
+        if (trip.getStatus() != TripStatus.PUBLISHED && trip.getStatus() != TripStatus.FULL) {
+            throw new BusinessRuleException("Only published or full trips can be completed.");
+        }
+
+        LocalDateTime departureTime = trip.getStopPoints().stream()
+                .min(Comparator.comparing(StopPoint::getStopOrder))
+                .orElseThrow(() -> new BusinessRuleException("Trip has no departure point."))
+                .getPassageTime();
+
+        if (LocalDateTime.now().isBefore(departureTime)) {
+            throw new BusinessRuleException("A trip cannot be completed before its departure time.");
+        }
+
+        trip.setStatus(TripStatus.COMPLETED);
+
+        log.info("Trip completed successfully with id: {}", tripId);
+    }
+
+    private Trip getTripForDriver(Long tripId, Long driverId) {
+
+        Trip trip = tripRepository.findByIdForUpdate(tripId)
+                .orElseThrow(() -> new ResourceNotFoundException("Trip not found with id: " + tripId));
+
+        if (!trip.getVehicle().getDriver().getId().equals(driverId)) {
+            throw new AccessDeniedException("You are not allowed to access this trip.");
+        }
+
+        return trip;
     }
 
     private Trip findTripById(Long id) {

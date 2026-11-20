@@ -11,6 +11,8 @@ import org.example.easydriver.exception.ResourceNotFoundException;
 import org.example.easydriver.mapper.DriverMapper;
 import org.example.easydriver.repository.DriverRepository;
 import org.example.easydriver.service.interfaces.DriverService;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -101,6 +103,14 @@ public class DriverServiceImpl implements DriverService {
         driverRepository.delete(driver);
 
         log.info("Driver deleted successfully with id: {}", id);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<DriverResponse> searchByNameOrEmail(String keyword, Pageable pageable) {
+
+        return driverRepository.searchByNameOrEmail(keyword.trim(), pageable)
+                .map(driverMapper::toResponse);
     }
 
     private Driver findDriverById(Long id) {

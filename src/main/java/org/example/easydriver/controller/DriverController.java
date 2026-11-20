@@ -11,6 +11,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
+
 import java.util.List;
 
 @RestController
@@ -52,6 +57,16 @@ public class DriverController {
         driverService.delete(id);
 
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/search")
+    @ResponseStatus(HttpStatus.OK)
+    public Page<DriverResponse> searchByKeyword(
+            @RequestParam String keyword,
+            @PageableDefault(size = 10, sort = "firstName", direction = Sort.Direction.ASC)
+            Pageable pageable
+    ) {
+        return driverService.searchByNameOrEmail(keyword, pageable);
     }
 }
 

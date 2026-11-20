@@ -1,0 +1,125 @@
+databaseChangeLog:
+  - changeSet:
+      id: 007-create-reservations
+      author: younes
+      changes:
+        - createTable:
+            tableName: reservations
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_reservations
+                    nullable: false
+
+              - column:
+                  name: trip_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: passenger_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: pickup_point_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: drop_off_point_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: number_of_seats
+                  type: INTEGER
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: total_amount
+                  type: DECIMAL(10,2)
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: CONFIRMED
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: created_at
+                  type: TIMESTAMP
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+
+        - addForeignKeyConstraint:
+            baseTableName: reservations
+            baseColumnNames: trip_id
+            constraintName: fk_reservations_trip
+            referencedTableName: trips
+            referencedColumnNames: id
+
+        - addForeignKeyConstraint:
+            baseTableName: reservations
+            baseColumnNames: passenger_id
+            constraintName: fk_reservations_passenger
+            referencedTableName: passengers
+            referencedColumnNames: id
+
+        - addForeignKeyConstraint:
+            baseTableName: reservations
+            baseColumnNames: pickup_point_id
+            constraintName: fk_reservations_pickup_point
+            referencedTableName: stop_points
+            referencedColumnNames: id
+
+        - addForeignKeyConstraint:
+            baseTableName: reservations
+            baseColumnNames: drop_off_point_id
+            constraintName: fk_reservations_drop_off_point
+            referencedTableName: stop_points
+            referencedColumnNames: id
+
+        - sql:
+            sql: |
+              ALTER TABLE reservations
+              ADD CONSTRAINT ck_reservations_number_of_seats
+              CHECK (number_of_seats > 0);
+
+        - sql:
+            sql: |
+              ALTER TABLE reservations
+              ADD CONSTRAINT ck_reservations_total_amount
+              CHECK (total_amount >= 0);
+
+        - sql:
+            sql: |
+              ALTER TABLE reservations
+              ADD CONSTRAINT ck_reservations_status
+              CHECK (status IN ('CONFIRMED', 'CANCELLED'));
+
+        - sql:
+            sql: |
+              CREATE UNIQUE INDEX uq_reservations_passenger_trip_confirmed
+              ON reservations (trip_id, passenger_id)
+              WHERE status = 'CONFIRMED';

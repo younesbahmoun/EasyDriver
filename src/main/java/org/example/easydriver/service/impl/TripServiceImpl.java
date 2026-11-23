@@ -150,7 +150,7 @@ public class TripServiceImpl implements TripService {
 
         for (int i = 1; i < points.size(); i++) {
 
-            if (points.get(i).passageTime().isBefore(points.get(i - 1).passageTime())) {
+            if (!points.get(i).passageTime().isAfter(points.get(i - 1).passageTime())) {
 
                 throw new BusinessRuleException("Stop point passage times must be strictly increasing.");
             }
@@ -222,9 +222,7 @@ public class TripServiceImpl implements TripService {
         Trip trip = getTripForDriver(tripId, driverId);
 
         if (trip.getStatus() != TripStatus.PUBLISHED && trip.getStatus() != TripStatus.FULL) {
-            throw new BusinessRuleException(
-                    "Only published or full trips can be cancelled."
-            );
+            throw new BusinessRuleException("Only published or full trips can be cancelled.");
         }
 
         reservationRepository.cancelConfirmedReservations(
@@ -281,4 +279,3 @@ public class TripServiceImpl implements TripService {
         return tripRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Trip not found with id: " + id));
     }
 }
-

@@ -4,11 +4,13 @@ import org.example.easydriver.dto.Driver.DriverCreateRequest;
 import org.example.easydriver.dto.Driver.DriverResponse;
 import org.example.easydriver.dto.Driver.DriverUpdateRequest;
 import org.example.easydriver.entity.Driver;
+import org.example.easydriver.entity.User;
 import org.example.easydriver.exception.DuplicateResourceException;
 import org.example.easydriver.exception.ResourceNotFoundException;
 import org.example.easydriver.mapper.DriverMapper;
 import org.example.easydriver.repository.DriverRepository;
 import org.example.easydriver.service.impl.DriverServiceImpl;
+import org.example.easydriver.support.MockUsers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -35,7 +37,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
-
+import org.example.easydriver.enums.Role;
+import org.example.easydriver.repository.UserRepository;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.STRICT_STUBS)
@@ -46,30 +49,35 @@ class DriverServiceImplTest {
     private DriverRepository driverRepository;
 
     @Mock
+    private UserRepository userRepository;
+
+    @Mock
     private DriverMapper driverMapper;
 
     @InjectMocks
     private DriverServiceImpl driverService;
 
     private Driver driver;
+    private User mockUser; // authenticated driver (the "new mock user")
     private DriverResponse driverResponse;
 
     @BeforeEach
     void setUp() {
+        mockUser = MockUsers.driverUser();
+        mockUser.setId(1L);
+
         driver = Driver.builder()
                 .id(1L)
-                .firstName("Younes")
-                .lastName("Bahmoun")
-                .email("younes@test.com")
                 .licenseNumber("LIC-123")
+                .user(mockUser)
                 .build();
 
         driverResponse = new DriverResponse(
                 1L,
-                "Younes",
-                "Bahmoun",
-                "younes@test.com",
-                "0612345678",
+                mockUser.getFirstName(),
+                mockUser.getLastName(),
+                mockUser.getEmail(),
+                mockUser.getPhone(),
                 "LIC-123",
                 LocalDateTime.now(),
                 LocalDateTime.now()
@@ -96,9 +104,13 @@ class DriverServiceImplTest {
                     "LIC-123"
             );
 
-            when(driverRepository.existsByEmailIgnoreCase(request.email())).thenReturn(false);
+            when(userRepository.existsByEmailIgnoreCase("younes@test.com")).thenReturn(false);
 
-            when(driverRepository.existsByLicenseNumber(request.licenseNumber())).thenReturn(false);
+            when(driverRepository.existsByLicenseNumber("LIC-123")).thenReturn(false);
+
+            when(driverMapper.toUser(request)).thenReturn(mockUser);
+
+            when(userRepository.save(mockUser)).thenReturn(mockUser);
 
             when(driverMapper.toEntity(request)).thenReturn(driver);
 
@@ -111,13 +123,16 @@ class DriverServiceImplTest {
             assertThat(result)
                     .isNotNull()
                     .isEqualTo(driverResponse);
+            assertThat(mockUser.getRole()).isEqualTo(Role.DRIVER);
 
-            InOrder inOrder = inOrder(driverRepository, driverMapper);
+            InOrder inOrder = inOrder(userRepository, driverRepository, driverMapper);
 
-            inOrder.verify(driverRepository).existsByEmailIgnoreCase(request.email());
+            inOrder.verify(userRepository).existsByEmailIgnoreCase("younes@test.com");
 
-            inOrder.verify(driverRepository).existsByLicenseNumber(request.licenseNumber());
+            inOrder.verify(driverRepository).existsByLicenseNumber("LIC-123");
 
+            inOrder.verify(driverMapper).toUser(request);
+            inOrder.verify(userRepository).save(mockUser);
             inOrder.verify(driverMapper).toEntity(request);
             inOrder.verify(driverRepository).save(driver);
             inOrder.verify(driverMapper).toResponse(driver);
@@ -135,12 +150,13 @@ class DriverServiceImplTest {
                     "LIC-123"
             );
 
-            when(driverRepository.existsByEmailIgnoreCase(request.email())).thenReturn(true);
+            when(userRepository.existsByEmailIgnoreCase("younes@test.com")).thenReturn(true);
 
             assertThatThrownBy(() -> driverService.create(request))
                     .isInstanceOf(DuplicateResourceException.class)
                     .hasMessageContaining("Driver email already exists");
 
+            verify(userRepository, never()).save(any());
             verify(driverRepository, never()).save(any());
             verifyNoInteractions(driverMapper);
         }
@@ -157,14 +173,15 @@ class DriverServiceImplTest {
                     "LIC-123"
             );
 
-            when(driverRepository.existsByEmailIgnoreCase(request.email())).thenReturn(false);
+            when(userRepository.existsByEmailIgnoreCase("younes@test.com")).thenReturn(false);
 
-            when(driverRepository.existsByLicenseNumber(request.licenseNumber())).thenReturn(true);
+            when(driverRepository.existsByLicenseNumber("LIC-123")).thenReturn(true);
 
             assertThatThrownBy(() -> driverService.create(request))
                     .isInstanceOf(DuplicateResourceException.class)
                     .hasMessageContaining("License number already exists");
 
+            verify(userRepository, never()).save(any());
             verify(driverRepository, never()).save(any());
             verifyNoInteractions(driverMapper);
         }
@@ -182,12 +199,17 @@ class DriverServiceImplTest {
         @DisplayName("Should return all drivers")
         void shouldReturnAllDrivers() {
 
-            Driver secondDriver = Driver.builder()
+            User secondUser = User.builder()
                     .id(2L)
                     .firstName("Salma")
                     .lastName("Test")
                     .email("salma@test.com")
+                    .build();
+
+            Driver secondDriver = Driver.builder()
+                    .id(2L)
                     .licenseNumber("LIC-456")
+                    .user(secondUser)
                     .build();
 
             DriverResponse secondResponse = mock(DriverResponse.class);
@@ -283,17 +305,24 @@ class DriverServiceImplTest {
 
             when(driverRepository.findById(1L)).thenReturn(Optional.of(driver));
 
-            when(driverRepository.existsByEmailIgnoreCaseAndIdNot(request.email(), 1L)).thenReturn(false);
+            when(userRepository.existsByEmailIgnoreCaseAndIdNot("updated@test.com", mockUser.getId())).thenReturn(false);
 
-            when(driverRepository.existsByLicenseNumberAndIdNot(request.licenseNumber(), 1L)).thenReturn(false);
+            when(driverRepository.existsByLicenseNumberAndIdNot("LIC-789", 1L)).thenReturn(false);
 
             doAnswer(invocation -> {
-                driver.setFirstName(request.firstName());
-                driver.setLastName(request.lastName());
-                driver.setEmail(request.email());
+                mockUser.setFirstName(request.firstName());
+                mockUser.setLastName(request.lastName());
+                mockUser.setEmail(request.email());
+                mockUser.setPhone(request.phone());
+                return null;
+            }).when(driverMapper).updateUser(request, mockUser);
+
+            doAnswer(invocation -> {
                 driver.setLicenseNumber(request.licenseNumber());
                 return null;
             }).when(driverMapper).updateEntity(request, driver);
+
+            when(userRepository.save(mockUser)).thenReturn(mockUser);
 
             when(driverRepository.save(driver)).thenReturn(driver);
 
@@ -303,7 +332,9 @@ class DriverServiceImplTest {
 
             assertThat(result).isEqualTo(driverResponse);
 
+            verify(driverMapper).updateUser(request, mockUser);
             verify(driverMapper).updateEntity(request, driver);
+            verify(userRepository).save(mockUser);
             verify(driverRepository).save(driver);
             verify(driverMapper).toResponse(driver);
         }
@@ -322,13 +353,15 @@ class DriverServiceImplTest {
 
             when(driverRepository.findById(1L)).thenReturn(Optional.of(driver));
 
-            when(driverRepository.existsByEmailIgnoreCaseAndIdNot(request.email(), 1L)).thenReturn(true);
+            when(userRepository.existsByEmailIgnoreCaseAndIdNot("existing@test.com", mockUser.getId())).thenReturn(true);
 
             assertThatThrownBy(() -> driverService.update(1L, request))
                     .isInstanceOf(DuplicateResourceException.class)
                     .hasMessageContaining("Driver email already exists");
 
+            verify(userRepository, never()).save(any());
             verify(driverRepository, never()).save(any());
+            verify(driverMapper, never()).updateUser(any(), any());
             verify(driverMapper, never()).updateEntity(any(), any());
         }
 
@@ -346,15 +379,17 @@ class DriverServiceImplTest {
 
             when(driverRepository.findById(1L)).thenReturn(Optional.of(driver));
 
-            when(driverRepository.existsByEmailIgnoreCaseAndIdNot(request.email(), 1L)).thenReturn(false);
+            when(userRepository.existsByEmailIgnoreCaseAndIdNot("updated@test.com", mockUser.getId())).thenReturn(false);
 
-            when(driverRepository.existsByLicenseNumberAndIdNot(request.licenseNumber(), 1L)).thenReturn(true);
+            when(driverRepository.existsByLicenseNumberAndIdNot("LIC-EXISTING", 1L)).thenReturn(true);
 
             assertThatThrownBy(() -> driverService.update(1L, request))
                     .isInstanceOf(DuplicateResourceException.class)
                     .hasMessageContaining("License number already exists");
 
+            verify(userRepository, never()).save(any());
             verify(driverRepository, never()).save(any());
+            verify(driverMapper, never()).updateUser(any(), any());
             verify(driverMapper, never()).updateEntity(any(), any());
         }
     }
@@ -377,6 +412,7 @@ class DriverServiceImplTest {
 
             verify(driverRepository).findById(1L);
             verify(driverRepository).delete(driver);
+            verify(userRepository).delete(mockUser);
         }
 
         @Test
@@ -388,6 +424,7 @@ class DriverServiceImplTest {
             assertThatThrownBy(() -> driverService.delete(99L)).isInstanceOf(ResourceNotFoundException.class);
 
             verify(driverRepository, never()).delete(any());
+            verify(userRepository, never()).delete(any());
         }
     }
 

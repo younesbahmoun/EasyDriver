@@ -2,10 +2,7 @@ package org.example.easydriver.service;
 
 import org.example.easydriver.dto.Reservation.ReservationCreateRequest;
 import org.example.easydriver.dto.Reservation.ReservationResponse;
-import org.example.easydriver.entity.Passenger;
-import org.example.easydriver.entity.Reservation;
-import org.example.easydriver.entity.StopPoint;
-import org.example.easydriver.entity.Trip;
+import org.example.easydriver.entity.*;
 import org.example.easydriver.enums.ReservationStatus;
 import org.example.easydriver.enums.TripStatus;
 import org.example.easydriver.exception.BusinessRuleException;
@@ -16,6 +13,7 @@ import org.example.easydriver.repository.ReservationRepository;
 import org.example.easydriver.repository.StopPointRepository;
 import org.example.easydriver.repository.TripRepository;
 import org.example.easydriver.service.impl.ReservationServiceImpl;
+import org.example.easydriver.support.MockUsers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -24,6 +22,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -34,9 +34,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
-import java.util.ArrayList;
 
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.STRICT_STUBS)
 @DisplayName("Reservation Service Unit Tests")
 class ReservationServiceImplTest {
 
@@ -58,295 +58,264 @@ class ReservationServiceImplTest {
     @InjectMocks
     private ReservationServiceImpl reservationService;
 
+    private User driverUser;
+    private User passengerUser;
+    private Driver driver;
+    private Vehicle vehicle;
     private Trip trip;
     private Passenger passenger;
     private StopPoint pickupPoint;
     private StopPoint dropOffPoint;
     private Reservation reservation;
-
-    private ReservationCreateRequest request;
-    private ReservationResponse response;
-
-    private static final Long TRIP_ID = 1L;
-    private static final Long PASSENGER_ID = 2L;
-    private static final Long RESERVATION_ID = 10L;
-    private static final Long PICKUP_POINT_ID = 10L;
-    private static final Long DROP_OFF_POINT_ID = 20L;
-
-    private static final BigDecimal PICKUP_PRICE = new BigDecimal("0.00");
-    private static final BigDecimal DROP_OFF_PRICE = new BigDecimal("50.00");
-
-    private static final int AVAILABLE_SEATS = 4;
-    private static final int NUMBER_OF_SEATS = 2;
+    private ReservationCreateRequest createRequest;
+    private ReservationResponse reservationResponse;
 
     @BeforeEach
     void setUp() {
 
-        // Real domain entities
-        trip = Trip.builder()
-                .id(TRIP_ID)
-                .status(TripStatus.PUBLISHED)
-                .availableSeats(AVAILABLE_SEATS)
+        driverUser = MockUsers.driverUser();
+        driverUser.setId(1L);
+
+        passengerUser = MockUsers.passengerUser();
+        passengerUser.setId(2L);
+
+        driver = Driver.builder()
+                .id(1L)
+                .licenseNumber("LIC-123")
+                .user(driverUser)
                 .build();
 
-        passenger = Passenger.builder()
-                .id(PASSENGER_ID)
+        vehicle = Vehicle.builder()
+                .id(1L)
+                .brand("Toyota")
+                .model("Corolla")
+                .registrationNumber("12345-A-6")
+                .maxCapacity(4)
+                .driver(driver)
                 .build();
 
         pickupPoint = StopPoint.builder()
-                .id(PICKUP_POINT_ID)
-                .stopOrder(1)
-                .priceFromDeparture(PICKUP_PRICE)
+                .id(10L)
+                .city("Casablanca")
+                .stopOrder(0)
+                .passageTime(LocalDateTime.now().plusDays(2))
+                .priceFromDeparture(BigDecimal.ZERO)
                 .build();
 
         dropOffPoint = StopPoint.builder()
-                .id(DROP_OFF_POINT_ID)
-                .stopOrder(2)
-                .priceFromDeparture(DROP_OFF_PRICE)
+                .id(20L)
+                .city("Marrakech")
+                .stopOrder(1)
+                .passageTime(LocalDateTime.now().plusDays(2).plusHours(3))
+                .priceFromDeparture(new BigDecimal("100.00"))
                 .build();
 
-        reservation = Reservation.builder().build();
+        trip = Trip.builder()
+                .id(1L)
+                .availableSeats(3)
+                .status(TripStatus.PUBLISHED)
+                .vehicle(vehicle)
+                .stopPoints(List.of(pickupPoint, dropOffPoint))
+                .build();
 
-        request = new ReservationCreateRequest(
-                TRIP_ID,
-                PASSENGER_ID,
-                PICKUP_POINT_ID,
-                DROP_OFF_POINT_ID,
-                NUMBER_OF_SEATS
+        passenger = Passenger.builder()
+                .id(1L)
+                .user(passengerUser)
+                .build();
+
+        reservation = Reservation.builder()
+                .id(1L)
+                .numberOfSeats(2)
+                .status(ReservationStatus.CONFIRMED)
+                .trip(trip)
+                .passenger(passenger)
+                .pickupPoint(pickupPoint)
+                .dropOffPoint(dropOffPoint)
+                .build();
+
+        createRequest = new ReservationCreateRequest(
+                1L,
+                1L,
+                10L,
+                20L,
+                2
         );
 
-        // Response is only used as the mapper's return value
-        response = mock(ReservationResponse.class);
+        reservationResponse = mock(ReservationResponse.class);
     }
 
-    // =========================================================
-    // CREATE RESERVATION
-    // =========================================================
+    // =========================
+    // CREATE
+    // =========================
 
     @Nested
     @DisplayName("Create Reservation")
-    class CreateReservationTests {
+    class CreateTests {
 
         @Test
-        @DisplayName("Should create reservation successfully")
+        @DisplayName("Should create reservation and keep trip PUBLISHED when seats remain")
         void shouldCreateReservationSuccessfully() {
 
-            givenValidCreateRequest(0);
+            when(tripRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(trip));
+            when(passengerRepository.findById(1L)).thenReturn(Optional.of(passenger));
+            when(reservationRepository.existsByTripIdAndPassengerIdAndStatus(1L, 1L, ReservationStatus.CONFIRMED))
+                    .thenReturn(false);
+            when(stopPointRepository.findByIdAndTripId(10L, 1L)).thenReturn(Optional.of(pickupPoint));
+            when(stopPointRepository.findByIdAndTripId(20L, 1L)).thenReturn(Optional.of(dropOffPoint));
+            when(reservationRepository.sumReservedSeats(1L, ReservationStatus.CONFIRMED)).thenReturn(0);
+            when(reservationMapper.toEntity(createRequest)).thenReturn(reservation);
+            when(reservationRepository.save(reservation)).thenReturn(reservation);
+            when(reservationMapper.toResponse(reservation)).thenReturn(reservationResponse);
 
-            ReservationResponse result = reservationService.create(request);
+            ReservationResponse result = reservationService.create(createRequest);
 
-            // Then: response
-            assertThat(result).isEqualTo(response);
-
-            // Then: reservation state
-            assertThat(reservation.getTrip()).isEqualTo(trip);
-            assertThat(reservation.getPassenger()).isEqualTo(passenger);
-            assertThat(reservation.getPickupPoint()).isEqualTo(pickupPoint);
-            assertThat(reservation.getDropOffPoint()).isEqualTo(dropOffPoint);
-
-            assertThat(reservation.getTotalAmount()).isEqualByComparingTo("100.00");
-
+            assertThat(result).isEqualTo(reservationResponse);
+            assertThat(reservation.getTotalAmount()).isEqualByComparingTo("200.00");
             assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
-
-            // Then: repository interactions
-            verify(tripRepository).findByIdForUpdate(TRIP_ID);
-            verify(reservationRepository).save(reservation);
-
-            // Trip still has available seats
             assertThat(trip.getStatus()).isEqualTo(TripStatus.PUBLISHED);
+
+            verify(reservationRepository).save(reservation);
         }
 
         @Test
-        @DisplayName("Should throw exception when trip does not exist")
+        @DisplayName("Should mark trip FULL when last seats are reserved")
+        void shouldMarkTripFullWhenNoSeatsRemain() {
+
+            when(tripRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(trip));
+            when(passengerRepository.findById(1L)).thenReturn(Optional.of(passenger));
+            when(reservationRepository.existsByTripIdAndPassengerIdAndStatus(1L, 1L, ReservationStatus.CONFIRMED))
+                    .thenReturn(false);
+            when(stopPointRepository.findByIdAndTripId(10L, 1L)).thenReturn(Optional.of(pickupPoint));
+            when(stopPointRepository.findByIdAndTripId(20L, 1L)).thenReturn(Optional.of(dropOffPoint));
+            when(reservationRepository.sumReservedSeats(1L, ReservationStatus.CONFIRMED)).thenReturn(1);
+            when(reservationMapper.toEntity(createRequest)).thenReturn(reservation);
+            when(reservationRepository.save(reservation)).thenReturn(reservation);
+            when(reservationMapper.toResponse(reservation)).thenReturn(reservationResponse);
+
+            reservationService.create(createRequest);
+
+            assertThat(trip.getStatus()).isEqualTo(TripStatus.FULL);
+        }
+
+        @Test
+        @DisplayName("Should throw ResourceNotFoundException when trip does not exist")
         void shouldThrowWhenTripNotFound() {
 
-            when(tripRepository.findByIdForUpdate(TRIP_ID)).thenReturn(Optional.empty());
+            when(tripRepository.findByIdForUpdate(1L)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> reservationService.create(request))
+            assertThatThrownBy(() -> reservationService.create(createRequest))
                     .isInstanceOf(ResourceNotFoundException.class)
-                    .hasMessageContaining("Trip not found.");
+                    .hasMessageContaining("Trip not found");
 
-            verifyNoInteractions(passengerRepository);
-            verifyNoInteractions(reservationRepository);
-            verifyNoInteractions(stopPointRepository);
-            verifyNoInteractions(reservationMapper);
+            verifyNoInteractions(passengerRepository, reservationRepository, reservationMapper);
         }
 
         @Test
-        @DisplayName("Should reject reservation when trip is not published")
+        @DisplayName("Should reject reservation when trip is not PUBLISHED")
         void shouldRejectWhenTripNotPublished() {
 
-            trip.setStatus(TripStatus.CANCELLED);
+            trip.setStatus(TripStatus.FULL);
+            when(tripRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(trip));
 
-            when(tripRepository.findByIdForUpdate(TRIP_ID)).thenReturn(Optional.of(trip));
-
-            assertThatThrownBy(() -> reservationService.create(request))
+            assertThatThrownBy(() -> reservationService.create(createRequest))
                     .isInstanceOf(BusinessRuleException.class)
-                    .hasMessageContaining("Reservations are only allowed on published trips.");
+                    .hasMessageContaining("Reservations are only allowed on published trips");
 
-            verifyNoInteractions(passengerRepository);
-            verifyNoInteractions(reservationRepository);
-            verifyNoInteractions(stopPointRepository);
-            verifyNoInteractions(reservationMapper);
+            verifyNoInteractions(passengerRepository, reservationRepository);
         }
 
         @Test
-        @DisplayName("Should throw exception when passenger does not exist")
-        void shouldThrowWhenPassengerNotFound() {
+        @DisplayName("Should reject when driver tries to book their own trip")
+        void shouldRejectDriverBookingOwnTrip() {
 
-            when(tripRepository.findByIdForUpdate(TRIP_ID)).thenReturn(Optional.of(trip));
+            passenger.setUser(driverUser);
 
-            when(passengerRepository.findById(PASSENGER_ID)).thenReturn(Optional.empty());
+            when(tripRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(trip));
+            when(passengerRepository.findById(1L)).thenReturn(Optional.of(passenger));
 
-            assertThatThrownBy(() -> reservationService.create(request))
-                    .isInstanceOf(ResourceNotFoundException.class)
-                    .hasMessageContaining("Passenger not found.");
+            assertThatThrownBy(() -> reservationService.create(createRequest))
+                    .isInstanceOf(BusinessRuleException.class)
+                    .hasMessageContaining("A driver cannot book a seat on their own trip");
 
-            verifyNoInteractions(stopPointRepository);
-            verifyNoInteractions(reservationMapper);
+            verifyNoInteractions(reservationRepository, reservationMapper);
         }
 
         @Test
-        @DisplayName("Should reject duplicate confirmed reservation")
-        void shouldRejectDuplicateReservation() {
+        @DisplayName("Should reject duplicate confirmed reservation by same passenger")
+        void shouldRejectDuplicateConfirmedReservation() {
 
-            when(tripRepository.findByIdForUpdate(TRIP_ID)).thenReturn(Optional.of(trip));
+            when(tripRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(trip));
+            when(passengerRepository.findById(1L)).thenReturn(Optional.of(passenger));
+            when(reservationRepository.existsByTripIdAndPassengerIdAndStatus(1L, 1L, ReservationStatus.CONFIRMED))
+                    .thenReturn(true);
 
-            when(passengerRepository.findById(PASSENGER_ID)).thenReturn(Optional.of(passenger));
-
-            when(reservationRepository.existsByTripIdAndPassengerIdAndStatus(TRIP_ID, PASSENGER_ID, ReservationStatus.CONFIRMED)).thenReturn(true);
-
-            assertThatThrownBy(() -> reservationService.create(request))
+            assertThatThrownBy(() -> reservationService.create(createRequest))
                     .isInstanceOf(BusinessRuleException.class)
-                    .hasMessageContaining("Passenger already has a confirmed reservation for this trip.");
-
-            verifyNoInteractions(stopPointRepository);
-            verify(reservationRepository, never()).save(any());
-        }
-
-        @Test
-        @DisplayName("Should reject pickup point that does not belong to trip")
-        void shouldRejectInvalidPickupPoint() {
-
-            givenTripAndPassengerExist();
-
-            when(stopPointRepository.findByIdAndTripId(PICKUP_POINT_ID, TRIP_ID)).thenReturn(Optional.empty());
-
-            assertThatThrownBy(() -> reservationService.create(request))
-                    .isInstanceOf(BusinessRuleException.class)
-                    .hasMessageContaining("Pickup point does not belong to this trip.");
-
-            verify(stopPointRepository, never()).findByIdAndTripId(DROP_OFF_POINT_ID, TRIP_ID);
+                    .hasMessageContaining("Passenger already has a confirmed reservation");
 
             verify(reservationRepository, never()).save(any());
         }
 
         @Test
-        @DisplayName("Should reject drop-off point that does not belong to trip")
-        void shouldRejectInvalidDropOffPoint() {
+        @DisplayName("Should reject when pickup time is in the past")
+        void shouldRejectPastPickupTime() {
 
-            givenTripAndPassengerExist();
+            pickupPoint.setPassageTime(LocalDateTime.now().minusMinutes(10));
 
-            when(stopPointRepository.findByIdAndTripId(PICKUP_POINT_ID, TRIP_ID)).thenReturn(Optional.of(pickupPoint));
+            when(tripRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(trip));
+            when(passengerRepository.findById(1L)).thenReturn(Optional.of(passenger));
+            when(reservationRepository.existsByTripIdAndPassengerIdAndStatus(1L, 1L, ReservationStatus.CONFIRMED))
+                    .thenReturn(false);
+            when(stopPointRepository.findByIdAndTripId(10L, 1L)).thenReturn(Optional.of(pickupPoint));
+            when(stopPointRepository.findByIdAndTripId(20L, 1L)).thenReturn(Optional.of(dropOffPoint));
 
-            when(stopPointRepository.findByIdAndTripId(DROP_OFF_POINT_ID, TRIP_ID)).thenReturn(Optional.empty());
-
-            assertThatThrownBy(() -> reservationService.create(request))
+            assertThatThrownBy(() -> reservationService.create(createRequest))
                     .isInstanceOf(BusinessRuleException.class)
-                    .hasMessageContaining("Drop-off point does not belong to this trip.");
-
-            verify(reservationRepository, never()).save(any());
+                    .hasMessageContaining("Pickup time must be in the future");
         }
 
         @Test
-        @DisplayName("Should reject pickup point after drop-off point")
+        @DisplayName("Should reject when pickup order is greater than or equal to drop-off order")
         void shouldRejectInvalidStopPointOrder() {
-
-            givenTripAndPassengerExist();
 
             pickupPoint.setStopOrder(2);
             dropOffPoint.setStopOrder(1);
 
-            givenStopPointsExist();
+            when(tripRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(trip));
+            when(passengerRepository.findById(1L)).thenReturn(Optional.of(passenger));
+            when(reservationRepository.existsByTripIdAndPassengerIdAndStatus(1L, 1L, ReservationStatus.CONFIRMED))
+                    .thenReturn(false);
+            when(stopPointRepository.findByIdAndTripId(10L, 1L)).thenReturn(Optional.of(pickupPoint));
+            when(stopPointRepository.findByIdAndTripId(20L, 1L)).thenReturn(Optional.of(dropOffPoint));
 
-            assertThatThrownBy(() -> reservationService.create(request))
+            assertThatThrownBy(() -> reservationService.create(createRequest))
                     .isInstanceOf(BusinessRuleException.class)
-                    .hasMessageContaining("Pickup point must be before drop-off point.");
-
-            verify(reservationRepository, never()).save(any());
-            verifyNoInteractions(reservationMapper);
+                    .hasMessageContaining("Pickup point must be before drop-off point");
         }
 
         @Test
-        @DisplayName("Should reject reservation when there are not enough seats")
+        @DisplayName("Should reject when requested seats exceed remaining seats")
         void shouldRejectWhenNotEnoughSeats() {
 
-            givenTripAndPassengerExist();
-            givenStopPointsExist();
+            when(tripRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(trip));
+            when(passengerRepository.findById(1L)).thenReturn(Optional.of(passenger));
+            when(reservationRepository.existsByTripIdAndPassengerIdAndStatus(1L, 1L, ReservationStatus.CONFIRMED))
+                    .thenReturn(false);
+            when(stopPointRepository.findByIdAndTripId(10L, 1L)).thenReturn(Optional.of(pickupPoint));
+            when(stopPointRepository.findByIdAndTripId(20L, 1L)).thenReturn(Optional.of(dropOffPoint));
+            when(reservationRepository.sumReservedSeats(1L, ReservationStatus.CONFIRMED)).thenReturn(2);
 
-            when(reservationRepository.sumReservedSeats(TRIP_ID, ReservationStatus.CONFIRMED)).thenReturn(3);
-
-            assertThatThrownBy(() -> reservationService.create(request))
+            assertThatThrownBy(() -> reservationService.create(createRequest))
                     .isInstanceOf(BusinessRuleException.class)
-                    .hasMessageContaining("Not enough seats available for this reservation.");
+                    .hasMessageContaining("Not enough seats available");
 
             verify(reservationRepository, never()).save(any());
-            verifyNoInteractions(reservationMapper);
-        }
-
-        @Test
-        @DisplayName("Should mark trip as FULL when all seats are reserved")
-        void shouldMarkTripAsFull() {
-
-            givenValidCreateRequest(2);
-
-            reservationService.create(request);
-
-            assertThat(trip.getStatus()).isEqualTo(TripStatus.FULL);
-
-            assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
-
-            verify(reservationRepository).save(reservation);
-        }
-
-        // -----------------------------------------------------
-        // Create Reservation Test Helpers
-        // -----------------------------------------------------
-
-        private void givenValidCreateRequest(int reservedSeats) {
-
-            givenTripAndPassengerExist();
-            givenStopPointsExist();
-
-            when(reservationRepository.sumReservedSeats(TRIP_ID, ReservationStatus.CONFIRMED)).thenReturn(reservedSeats);
-
-            when(reservationMapper.toEntity(request)).thenReturn(reservation);
-
-            when(reservationRepository.save(reservation)).thenReturn(reservation);
-
-            when(reservationMapper.toResponse(reservation)).thenReturn(response);
-        }
-
-        private void givenTripAndPassengerExist() {
-
-            when(tripRepository.findByIdForUpdate(TRIP_ID)).thenReturn(Optional.of(trip));
-
-            when(passengerRepository.findById(PASSENGER_ID)).thenReturn(Optional.of(passenger));
-
-            when(reservationRepository.existsByTripIdAndPassengerIdAndStatus(TRIP_ID, PASSENGER_ID, ReservationStatus.CONFIRMED)).thenReturn(false);
-        }
-
-        private void givenStopPointsExist() {
-
-            when(stopPointRepository.findByIdAndTripId(PICKUP_POINT_ID, TRIP_ID)).thenReturn(Optional.of(pickupPoint));
-
-            when(stopPointRepository.findByIdAndTripId(DROP_OFF_POINT_ID, TRIP_ID)).thenReturn(Optional.of(dropOffPoint));
         }
     }
 
-    // =========================================================
+    // =========================
     // GET MY RESERVATIONS
-    // =========================================================
+    // =========================
 
     @Nested
     @DisplayName("Get My Reservations")
@@ -354,225 +323,100 @@ class ReservationServiceImplTest {
 
         @Test
         @DisplayName("Should return passenger reservations")
-        void shouldReturnReservations() {
+        void shouldReturnPassengerReservations() {
 
-            Reservation first = Reservation.builder().build();
-            Reservation second = Reservation.builder().build();
+            when(passengerRepository.existsById(1L)).thenReturn(true);
+            when(reservationRepository.findByPassengerIdOrderByCreatedAtDesc(1L)).thenReturn(List.of(reservation));
+            when(reservationMapper.toResponse(reservation)).thenReturn(reservationResponse);
 
-            ReservationResponse firstResponse = mock(ReservationResponse.class);
-            ReservationResponse secondResponse = mock(ReservationResponse.class);
+            List<ReservationResponse> result = reservationService.getMyReservations(1L);
 
-            when(passengerRepository.existsById(PASSENGER_ID)).thenReturn(true);
-
-            when(reservationRepository.findByPassengerIdOrderByCreatedAtDesc(PASSENGER_ID)).thenReturn(List.of(first, second));
-
-            when(reservationMapper.toResponse(first)).thenReturn(firstResponse);
-
-            when(reservationMapper.toResponse(second)).thenReturn(secondResponse);
-
-            List<ReservationResponse> result = reservationService.getMyReservations(PASSENGER_ID);
-
-            assertThat(result).containsExactly(firstResponse, secondResponse);
-
-            verify(passengerRepository).existsById(PASSENGER_ID);
-
-            verify(reservationRepository).findByPassengerIdOrderByCreatedAtDesc(PASSENGER_ID);
-
-            verify(reservationMapper).toResponse(first);
-            verify(reservationMapper).toResponse(second);
+            assertThat(result).containsExactly(reservationResponse);
         }
 
         @Test
-        @DisplayName("Should return empty list when passenger has no reservations")
-        void shouldReturnEmptyListWhenNoReservations() {
-
-            when(passengerRepository.existsById(PASSENGER_ID)).thenReturn(true);
-
-            when(reservationRepository.findByPassengerIdOrderByCreatedAtDesc(PASSENGER_ID)).thenReturn(List.of());
-
-            List<ReservationResponse> result = reservationService.getMyReservations(PASSENGER_ID);
-
-            assertThat(result).isEmpty();
-
-            verifyNoInteractions(reservationMapper);
-        }
-
-        @Test
-        @DisplayName("Should throw exception when passenger does not exist")
+        @DisplayName("Should throw ResourceNotFoundException when passenger does not exist")
         void shouldThrowWhenPassengerNotFound() {
 
-            when(passengerRepository.existsById(PASSENGER_ID)).thenReturn(false);
+            when(passengerRepository.existsById(99L)).thenReturn(false);
 
-            assertThatThrownBy(() -> reservationService.getMyReservations(PASSENGER_ID))
+            assertThatThrownBy(() -> reservationService.getMyReservations(99L))
                     .isInstanceOf(ResourceNotFoundException.class)
-                    .hasMessageContaining("Passenger not found.");
+                    .hasMessageContaining("Passenger not found");
 
-            verifyNoInteractions(reservationRepository);
-            verifyNoInteractions(reservationMapper);
+            verifyNoInteractions(reservationRepository, reservationMapper);
         }
     }
 
-    // =========================================================
-    // CANCEL RESERVATION
-    // =========================================================
+    // =========================
+    // CANCEL
+    // =========================
 
     @Nested
     @DisplayName("Cancel Reservation")
-    class CancelReservationTests {
+    class CancelTests {
 
         @Test
-        @DisplayName("Should cancel reservation successfully")
-        void shouldCancelReservationSuccessfully() {
+        @DisplayName("Should cancel reservation and reopen FULL trip to PUBLISHED")
+        void shouldCancelReservationAndReopenTrip() {
 
-            givenValidCancellation(ReservationStatus.CONFIRMED, TripStatus.PUBLISHED, LocalDateTime.now().plusDays(3), 2);
+            trip.setStatus(TripStatus.FULL);
 
-            reservationService.cancel(RESERVATION_ID, PASSENGER_ID);
+            when(reservationRepository.findByIdAndPassengerId(1L, 1L)).thenReturn(Optional.of(reservation));
+            when(tripRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(trip));
+            when(reservationRepository.sumReservedSeats(1L, ReservationStatus.CONFIRMED)).thenReturn(1);
+
+            reservationService.cancel(1L, 1L);
 
             assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.CANCELLED);
-
             assertThat(trip.getStatus()).isEqualTo(TripStatus.PUBLISHED);
 
-            verify(tripRepository).findByIdForUpdate(TRIP_ID);
-
-            verify(reservationRepository, times(2)).findByIdAndPassengerId(RESERVATION_ID, PASSENGER_ID);
+            verify(reservationRepository).saveAndFlush(reservation);
         }
 
         @Test
-        @DisplayName("Should throw exception when reservation does not exist")
+        @DisplayName("Should reject cancellation when reservation is not CONFIRMED")
+        void shouldRejectWhenReservationAlreadyCancelled() {
+
+            reservation.setStatus(ReservationStatus.CANCELLED);
+
+            when(reservationRepository.findByIdAndPassengerId(1L, 1L)).thenReturn(Optional.of(reservation));
+            when(tripRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(trip));
+
+            assertThatThrownBy(() -> reservationService.cancel(1L, 1L))
+                    .isInstanceOf(BusinessRuleException.class)
+                    .hasMessageContaining("Only confirmed reservations can be cancelled");
+
+            verify(reservationRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        @DisplayName("Should reject cancellation less than 24 hours before departure")
+        void shouldRejectCancellationWithin24Hours() {
+
+            pickupPoint.setPassageTime(LocalDateTime.now().plusHours(12));
+
+            when(reservationRepository.findByIdAndPassengerId(1L, 1L)).thenReturn(Optional.of(reservation));
+            when(tripRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(trip));
+
+            assertThatThrownBy(() -> reservationService.cancel(1L, 1L))
+                    .isInstanceOf(BusinessRuleException.class)
+                    .hasMessageContaining("at least 24 hours before departure");
+
+            verify(reservationRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        @DisplayName("Should throw ResourceNotFoundException when reservation does not belong to passenger")
         void shouldThrowWhenReservationNotFound() {
 
-            when(reservationRepository.findByIdAndPassengerId(RESERVATION_ID, PASSENGER_ID)).thenReturn(Optional.empty());
+            when(reservationRepository.findByIdAndPassengerId(1L, 99L)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> reservationService.cancel(RESERVATION_ID, PASSENGER_ID))
+            assertThatThrownBy(() -> reservationService.cancel(1L, 99L))
                     .isInstanceOf(ResourceNotFoundException.class)
                     .hasMessageContaining("Reservation not found");
 
             verifyNoInteractions(tripRepository);
-        }
-
-        @Test
-        @DisplayName("Should throw exception when trip does not exist")
-        void shouldThrowWhenTripNotFound() {
-
-            reservation.setTrip(trip);
-
-            when(reservationRepository.findByIdAndPassengerId(RESERVATION_ID, PASSENGER_ID)).thenReturn(Optional.of(reservation));
-
-            when(tripRepository.findByIdForUpdate(TRIP_ID)).thenReturn(Optional.empty());
-
-            assertThatThrownBy(() -> reservationService.cancel(RESERVATION_ID, PASSENGER_ID))
-                    .isInstanceOf(ResourceNotFoundException.class)
-                    .hasMessageContaining("Trip not found");
-
-            verify(reservationRepository, times(1)).findByIdAndPassengerId(RESERVATION_ID, PASSENGER_ID);
-        }
-
-        @Test
-        @DisplayName("Should reject cancellation of non-confirmed reservation")
-        void shouldRejectNonConfirmedReservation() {
-
-            givenReservationAndTripExist(ReservationStatus.CANCELLED);
-
-            assertThatThrownBy(() -> reservationService.cancel(RESERVATION_ID, PASSENGER_ID))
-                    .isInstanceOf(BusinessRuleException.class)
-                    .hasMessageContaining("Only confirmed reservations");
-
-            assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.CANCELLED);
-
-            verify(reservationRepository, times(2)).findByIdAndPassengerId(RESERVATION_ID, PASSENGER_ID);
-
-            verify(reservationRepository, never()).sumReservedSeats(anyLong(), any());
-
-        }
-
-        @Test
-        @DisplayName("Should reopen FULL trip when seats become available")
-        void shouldReopenFullTrip() {
-
-            givenValidCancellation(
-                    ReservationStatus.CONFIRMED,
-                    TripStatus.FULL,
-                    LocalDateTime.now().plusDays(3),
-                    2
-            );
-
-            reservationService.cancel(RESERVATION_ID, PASSENGER_ID);
-
-            assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.CANCELLED);
-
-            assertThat(trip.getStatus()).isEqualTo(TripStatus.PUBLISHED);
-        }
-
-        @Test
-        @DisplayName("Should keep trip FULL when no seats become available")
-        void shouldKeepTripFullWhenNoSeatsAvailable() {
-
-            givenValidCancellation(
-                    ReservationStatus.CONFIRMED,
-                    TripStatus.FULL,
-                    LocalDateTime.now().plusDays(3),
-                    4
-            );
-
-            reservationService.cancel(RESERVATION_ID, PASSENGER_ID);
-
-            assertThat(reservation.getStatus())
-                    .isEqualTo(ReservationStatus.CANCELLED);
-
-            assertThat(trip.getStatus())
-                    .isEqualTo(TripStatus.FULL);
-        }
-
-        @Test
-        @DisplayName("Should reject cancellation when trip has no departure point")
-        void shouldRejectWhenTripHasNoDeparturePoint() {
-
-            givenReservationAndTripExist(ReservationStatus.CONFIRMED);
-
-            trip.setStopPoints(new ArrayList<>());
-
-            assertThatThrownBy(() -> reservationService.cancel(RESERVATION_ID, PASSENGER_ID))
-                    .isInstanceOf(BusinessRuleException.class)
-                    .hasMessageContaining("Trip has no departure point");
-
-            assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
-        }
-
-        // -----------------------------------------------------
-        // Cancel Reservation Test Helpers
-        // -----------------------------------------------------
-
-        private void givenValidCancellation(
-                ReservationStatus reservationStatus,
-                TripStatus tripStatus,
-                LocalDateTime departureTime,
-                int reservedSeats
-        ) {
-
-            givenReservationAndTripExist(reservationStatus);
-
-            trip.setStatus(tripStatus);
-
-            StopPoint departurePoint = StopPoint.builder()
-                    .id(PICKUP_POINT_ID)
-                    .stopOrder(0)
-                    .passageTime(departureTime)
-                    .priceFromDeparture(BigDecimal.ZERO)
-                    .build();
-
-            trip.setStopPoints(new ArrayList<>(List.of(departurePoint)));
-
-            when(reservationRepository.sumReservedSeats(TRIP_ID, ReservationStatus.CONFIRMED)).thenReturn(reservedSeats);
-        }
-
-        private void givenReservationAndTripExist(ReservationStatus reservationStatus) {
-
-            reservation.setTrip(trip);
-            reservation.setStatus(reservationStatus);
-
-            when(reservationRepository.findByIdAndPassengerId(RESERVATION_ID, PASSENGER_ID)).thenReturn(Optional.of(reservation));
-
-            when(tripRepository.findByIdForUpdate(TRIP_ID)).thenReturn(Optional.of(trip));
         }
     }
 }

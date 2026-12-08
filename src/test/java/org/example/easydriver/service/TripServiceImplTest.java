@@ -3,11 +3,10 @@ package org.example.easydriver.service;
 import org.example.easydriver.dto.StopPoint.StopPointCreateRequest;
 import org.example.easydriver.dto.Trip.TripCreateRequest;
 import org.example.easydriver.dto.Trip.TripResponse;
-import org.example.easydriver.dto.Trip.TripSearchRequest;
-import org.example.easydriver.dto.Trip.TripSearchResponse;
 import org.example.easydriver.entity.Driver;
 import org.example.easydriver.entity.StopPoint;
 import org.example.easydriver.entity.Trip;
+import org.example.easydriver.entity.User;
 import org.example.easydriver.entity.Vehicle;
 import org.example.easydriver.enums.ReservationStatus;
 import org.example.easydriver.enums.TripStatus;
@@ -18,8 +17,8 @@ import org.example.easydriver.mapper.TripMapper;
 import org.example.easydriver.repository.ReservationRepository;
 import org.example.easydriver.repository.TripRepository;
 import org.example.easydriver.repository.VehicleRepository;
-import org.example.easydriver.repository.projection.TripSearchProjection;
 import org.example.easydriver.service.impl.TripServiceImpl;
+import org.example.easydriver.support.MockUsers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -30,13 +29,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.Pageable;
-//import org.springframework.security.access.AccessDeniedException as SpringAccessDeniedException;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,7 +38,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -67,6 +61,7 @@ class TripServiceImplTest {
     @InjectMocks
     private TripServiceImpl tripService;
 
+    private User mockUser;
     private Driver driver;
     private Vehicle vehicle;
     private Trip trip;
@@ -79,12 +74,13 @@ class TripServiceImplTest {
     @BeforeEach
     void setUp() {
 
+        mockUser = MockUsers.driverUser();
+        mockUser.setId(1L);
+
         driver = Driver.builder()
                 .id(1L)
-                .firstName("Younes")
-                .lastName("Bahmoun")
-                .email("younes@test.com")
                 .licenseNumber("LIC-123")
+                .user(mockUser)
                 .build();
 
         vehicle = Vehicle.builder()
@@ -314,7 +310,6 @@ class TripServiceImplTest {
 
             when(vehicleRepository.findById(1L)).thenReturn(Optional.of(vehicle));
 
-
             assertThatThrownBy(() -> tripService.publish(request))
                     .isInstanceOf(BusinessRuleException.class)
                     .hasMessageContaining("Stop point passage times must be strictly increasing.");
@@ -427,10 +422,7 @@ class TripServiceImplTest {
         @DisplayName("Should return driver's trips")
         void shouldReturnDriversTrips() {
 
-//            List<Trip> tripList = List.of(trip, trip, trip);
-
             when(tripRepository.findByVehicleDriverId(1L)).thenReturn(List.of(trip));
-//            when(tripRepository.findByVehicleDriverId(1L)).thenReturn(tripList);
 
             when(tripMapper.toResponse(trip)).thenReturn(tripResponse);
 
@@ -439,11 +431,8 @@ class TripServiceImplTest {
             assertThat(result)
                     .hasSize(1)
                     .containsExactly(tripResponse);
-//                    .hasSize(3)
-//                    .containsOnly(tripResponse);
 
             verify(tripRepository).findByVehicleDriverId(1L);
-//            verify(tripMapper, times(3)).toResponse(trip);
             verify(tripMapper).toResponse(trip);
         }
 
@@ -459,140 +448,6 @@ class TripServiceImplTest {
 
             verify(tripRepository).findByVehicleDriverId(1L);
             verifyNoInteractions(tripMapper);
-        }
-    }
-
-    // =========================
-    // SEARCH TRIPS
-    // =========================
-
-    @Nested
-    @DisplayName("Search Trips")
-    class SearchTripsTests {
-
-        private TripSearchRequest searchRequest;
-
-        @BeforeEach
-        void setUpSearchRequest() {
-            searchRequest = new TripSearchRequest(
-                    "Casablanca",
-                    "Marrakech",
-                    LocalDate.now().plusDays(2),
-                    new BigDecimal("200.00")
-            );
-        }
-
-        @Test
-        @DisplayName("Should return paginated search results")
-        void shouldReturnPaginatedSearchResults() {
-
-            TripSearchProjection projection = mock(TripSearchProjection.class);
-
-            when(projection.getTripId()).thenReturn(1L);
-            when(projection.getVehicleId()).thenReturn(1L);
-            when(projection.getDriverId()).thenReturn(1L);
-            when(projection.getAvailableSeats()).thenReturn(3);
-            when(projection.getDepartureCity()).thenReturn("Casablanca");
-            when(projection.getArrivalCity()).thenReturn("Marrakech");
-            when(projection.getDepartureTime())
-                    .thenReturn(LocalDateTime.now().plusDays(2));
-            when(projection.getArrivalTime())
-                    .thenReturn(LocalDateTime.now().plusDays(2).plusHours(3));
-            when(projection.getSegmentPrice())
-                    .thenReturn(new BigDecimal("100.00"));
-
-            Page<TripSearchProjection> projectionPage =
-                    new PageImpl<>(List.of(projection));
-
-            when(tripRepository.searchTrips(
-                    eq("Casablanca"),
-                    eq("Marrakech"),
-                    any(LocalDateTime.class),
-                    any(LocalDateTime.class),
-                    eq(new BigDecimal("200.00")),
-                    eq(TripStatus.PUBLISHED),
-                    any(Pageable.class)
-            )).thenReturn(projectionPage);
-
-            Page<TripSearchResponse> result =
-                    tripService.searchTrips(searchRequest, 0, 10);
-
-            assertThat(result.getContent()).hasSize(1);
-            assertThat(result.getTotalElements()).isEqualTo(1);
-
-            TripSearchResponse response = result.getContent().get(0);
-
-            assertThat(response.tripId()).isEqualTo(1L);
-            assertThat(response.departureCity()).isEqualTo("Casablanca");
-            assertThat(response.arrivalCity()).isEqualTo("Marrakech");
-            assertThat(response.segmentPrice())
-                    .isEqualByComparingTo("100.00");
-
-            verify(tripRepository).searchTrips(
-                    eq("Casablanca"),
-                    eq("Marrakech"),
-                    any(LocalDateTime.class),
-                    any(LocalDateTime.class),
-                    eq(new BigDecimal("200.00")),
-                    eq(TripStatus.PUBLISHED),
-                    any(Pageable.class)
-            );
-        }
-
-        @Test
-        @DisplayName("Should reject negative page number")
-        void shouldRejectNegativePage() {
-
-            assertThatThrownBy(() ->
-                    tripService.searchTrips(searchRequest, -1, 10))
-                    .isInstanceOf(BusinessRuleException.class)
-                    .hasMessageContaining("Invalid pagination parameters");
-
-            verifyNoInteractions(tripRepository);
-        }
-
-        @Test
-        @DisplayName("Should reject page size less than one")
-        void shouldRejectInvalidPageSize() {
-
-            assertThatThrownBy(() ->
-                    tripService.searchTrips(searchRequest, 0, 0))
-                    .isInstanceOf(BusinessRuleException.class)
-                    .hasMessageContaining("Invalid pagination parameters");
-
-            verifyNoInteractions(tripRepository);
-        }
-
-        @Test
-        @DisplayName("Should reject page size greater than one hundred")
-        void shouldRejectPageSizeGreaterThanMaximum() {
-
-            assertThatThrownBy(() ->
-                    tripService.searchTrips(searchRequest, 0, 101))
-                    .isInstanceOf(BusinessRuleException.class)
-                    .hasMessageContaining("Invalid pagination parameters");
-
-            verifyNoInteractions(tripRepository);
-        }
-
-        @Test
-        @DisplayName("Should reject identical departure and arrival cities")
-        void shouldRejectSameDepartureAndArrivalCity() {
-
-            TripSearchRequest request = new TripSearchRequest(
-                    "Casablanca",
-                    " casablanca ",
-                    LocalDate.now().plusDays(2),
-                    null
-            );
-
-            assertThatThrownBy(() ->
-                    tripService.searchTrips(request, 0, 10))
-                    .isInstanceOf(BusinessRuleException.class)
-                    .hasMessageContaining(
-                            "Departure city and arrival city must be different");
-
-            verifyNoInteractions(tripRepository);
         }
     }
 

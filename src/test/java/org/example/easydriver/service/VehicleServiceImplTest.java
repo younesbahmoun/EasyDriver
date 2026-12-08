@@ -4,6 +4,7 @@ import org.example.easydriver.dto.Vehicle.VehicleCreateRequest;
 import org.example.easydriver.dto.Vehicle.VehicleResponse;
 import org.example.easydriver.dto.Vehicle.VehicleUpdateRequest;
 import org.example.easydriver.entity.Driver;
+import org.example.easydriver.entity.User;
 import org.example.easydriver.entity.Vehicle;
 import org.example.easydriver.exception.BusinessRuleException;
 import org.example.easydriver.exception.DuplicateResourceException;
@@ -13,6 +14,7 @@ import org.example.easydriver.repository.DriverRepository;
 import org.example.easydriver.repository.TripRepository;
 import org.example.easydriver.repository.VehicleRepository;
 import org.example.easydriver.service.impl.VehicleServiceImpl;
+import org.example.easydriver.support.MockUsers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -30,6 +32,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -52,6 +55,7 @@ class VehicleServiceImplTest {
     @InjectMocks
     private VehicleServiceImpl vehicleService;
 
+    private User mockUser;
     private Driver driver;
     private Vehicle vehicle;
     private VehicleResponse vehicleResponse;
@@ -62,12 +66,13 @@ class VehicleServiceImplTest {
     @BeforeEach
     void setUp() {
 
+        mockUser = MockUsers.driverUser();
+        mockUser.setId(1L);
+
         driver = Driver.builder()
                 .id(1L)
-                .firstName("Younes")
-                .lastName("Bahmoun")
-                .email("younes@test.com")
                 .licenseNumber("LIC-123")
+                .user(mockUser)
                 .build();
 
         vehicle = Vehicle.builder()

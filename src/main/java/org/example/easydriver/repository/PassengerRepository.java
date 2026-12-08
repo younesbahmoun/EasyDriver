@@ -9,9 +9,5 @@ import java.util.Optional;
 @Repository
 public interface PassengerRepository extends JpaRepository<Passenger, Long> {
 
-    boolean existsByEmailIgnoreCase(String email);
-
-    boolean existsByEmailIgnoreCaseAndIdNot(String email, Long id);
-
-    Optional<Passenger> findByEmailIgnoreCase(String email);
+    Optional<Passenger> findByUserEmailIgnoreCase(String email);
 }

@@ -6,15 +6,19 @@ import org.example.easydriver.dto.Passenger.PassengerCreateRequest;
 import org.example.easydriver.dto.Passenger.PassengerResponse;
 import org.example.easydriver.dto.Passenger.PassengerUpdateRequest;
 import org.example.easydriver.entity.Passenger;
+import org.example.easydriver.entity.User;
+import org.example.easydriver.enums.Role;
 import org.example.easydriver.exception.DuplicateResourceException;
 import org.example.easydriver.exception.ResourceNotFoundException;
 import org.example.easydriver.mapper.PassengerMapper;
 import org.example.easydriver.repository.PassengerRepository;
+import org.example.easydriver.repository.UserRepository;
 import org.example.easydriver.service.interfaces.PassengerService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
@@ -23,21 +27,29 @@ import java.util.List;
 public class PassengerServiceImpl implements PassengerService {
 
     private final PassengerRepository passengerRepository;
+    private final UserRepository userRepository;
     private final PassengerMapper passengerMapper;
 
     @Override
     public PassengerResponse create(PassengerCreateRequest request) {
 
-        log.info("Creating passenger with email: {}", request.email());
+        String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
+        log.info("Creating passenger with email: {}", normalizedEmail);
 
-        if (passengerRepository.existsByEmailIgnoreCase(request.email())) {
-
-            log.warn("Passenger creation rejected: email already exists: {}", request.email());
-
-            throw new DuplicateResourceException("Passenger email already exists: " + request.email());
+        if (userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
+            log.warn("Passenger creation rejected: email already exists: {}", normalizedEmail);
+            throw new DuplicateResourceException("Passenger email already exists: " + normalizedEmail);
         }
 
-        Passenger passenger = passengerMapper.toEntity(request);
+        User user = passengerMapper.toUser(request);
+        user.setEmail(normalizedEmail);
+        user.setRole(Role.PASSENGER);
+
+        User savedUser = userRepository.save(user);
+
+        Passenger passenger = Passenger.builder()
+                .user(savedUser)
+                .build();
 
         Passenger savedPassenger = passengerRepository.save(passenger);
 
@@ -69,7 +81,7 @@ public class PassengerServiceImpl implements PassengerService {
     @Transactional(readOnly = true)
     public PassengerResponse getByEmail(String email) {
 
-        Passenger passenger = passengerRepository.findByEmailIgnoreCase(email)
+        Passenger passenger = passengerRepository.findByUserEmailIgnoreCase(email.trim())
                 .orElseThrow(() -> new ResourceNotFoundException("Passenger not found with email: " + email));
 
         return passengerMapper.toResponse(passenger);
@@ -81,18 +93,22 @@ public class PassengerServiceImpl implements PassengerService {
         log.info("Updating passenger with id: {}", id);
 
         Passenger passenger = findPassengerById(id);
+        User user = passenger.getUser();
 
-        if (passengerRepository.existsByEmailIgnoreCaseAndIdNot(request.email(), id)) {
-            throw new DuplicateResourceException("Passenger email already exists: " + request.email());
+        String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
+
+        if (userRepository.existsByEmailIgnoreCaseAndIdNot(normalizedEmail, user.getId())) {
+            throw new DuplicateResourceException("Passenger email already exists: " + normalizedEmail);
         }
 
-        passengerMapper.updateEntity(request, passenger);
+        passengerMapper.updateUser(request, user);
+        user.setEmail(normalizedEmail);
 
-        Passenger updatedPassenger = passengerRepository.save(passenger);
+        userRepository.save(user);
 
         log.info("Passenger updated successfully with id: {}", id);
 
-        return passengerMapper.toResponse(updatedPassenger);
+        return passengerMapper.toResponse(passenger);
     }
 
     @Override
@@ -101,8 +117,10 @@ public class PassengerServiceImpl implements PassengerService {
         log.info("Deleting passenger with id: {}", id);
 
         Passenger passenger = findPassengerById(id);
+        User user = passenger.getUser();
 
         passengerRepository.delete(passenger);
+        userRepository.delete(user);
 
         log.info("Passenger deleted successfully with id: {}", id);
     }
@@ -111,9 +129,7 @@ public class PassengerServiceImpl implements PassengerService {
 
         return passengerRepository.findById(id)
                 .orElseThrow(() -> {
-
                     log.warn("Passenger not found with id: {}", id);
-
                     return new ResourceNotFoundException("Passenger not found with id: " + id);
                 });
     }

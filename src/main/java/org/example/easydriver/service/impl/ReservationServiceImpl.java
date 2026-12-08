@@ -54,41 +54,49 @@ public class ReservationServiceImpl implements ReservationService {
         Passenger passenger = passengerRepository.findById(request.passengerId())
                 .orElseThrow(() -> new ResourceNotFoundException("Passenger not found."));
 
-        // 4. Check existing confirmed reservation
-        boolean alreadyReserved = reservationRepository.existsByTripIdAndPassengerIdAndStatus(trip.getId(), passenger.getId(), ReservationStatus.CONFIRMED);
+        // 4. Prevent driver from booking their own trip
+        if (trip.getVehicle().getDriver().getUser().getId().equals(passenger.getUser().getId())) {
+            throw new BusinessRuleException("A driver cannot book a seat on their own trip.");
+        }
+
+        // 5. Check existing confirmed reservation
+        boolean alreadyReserved = reservationRepository.existsByTripIdAndPassengerIdAndStatus(
+                trip.getId(), passenger.getId(), ReservationStatus.CONFIRMED);
 
         if (alreadyReserved) {
             throw new BusinessRuleException("Passenger already has a confirmed reservation for this trip.");
         }
 
-        // 5. Load pickup and drop-off points belonging to this trip
+        // 6. Load pickup and drop-off points belonging to this trip
         StopPoint pickupPoint = stopPointRepository.findByIdAndTripId(request.pickupPointId(), trip.getId())
                 .orElseThrow(() -> new BusinessRuleException("Pickup point does not belong to this trip."));
 
         StopPoint dropOffPoint = stopPointRepository.findByIdAndTripId(request.dropOffPointId(), trip.getId())
                 .orElseThrow(() -> new BusinessRuleException("Drop-off point does not belong to this trip."));
 
-        // 6. Check pickup comes before drop-off
+        // 7. Check pickup is in the future and comes before drop-off
+        if (!pickupPoint.getPassageTime().isAfter(LocalDateTime.now())) {
+            throw new BusinessRuleException("Pickup time must be in the future.");
+        }
+
         if (pickupPoint.getStopOrder() >= dropOffPoint.getStopOrder()) {
             throw new BusinessRuleException("Pickup point must be before drop-off point.");
         }
 
-        // 7. Calculate remaining seats
+        // 8. Calculate remaining seats
         int reservedSeats = reservationRepository.sumReservedSeats(trip.getId(), ReservationStatus.CONFIRMED);
-
         int remainingSeats = trip.getAvailableSeats() - reservedSeats;
 
         if (request.numberOfSeats() > remainingSeats) {
             throw new BusinessRuleException("Not enough seats available for this reservation.");
         }
 
-        // 8. Calculate segment price
+        // 9. Calculate segment price
         BigDecimal segmentPrice = dropOffPoint.getPriceFromDeparture().subtract(pickupPoint.getPriceFromDeparture());
         BigDecimal totalAmount = segmentPrice.multiply(BigDecimal.valueOf(request.numberOfSeats()));
 
-        // 9. Create reservation
+        // 10. Create reservation
         Reservation reservation = reservationMapper.toEntity(request);
-
         reservation.setTrip(trip);
         reservation.setPassenger(passenger);
         reservation.setPickupPoint(pickupPoint);
@@ -98,7 +106,7 @@ public class ReservationServiceImpl implements ReservationService {
 
         Reservation savedReservation = reservationRepository.save(reservation);
 
-        // 10. Update trip status
+        // 11. Update trip status
         int newRemainingSeats = remainingSeats - request.numberOfSeats();
 
         if (newRemainingSeats == 0) {
@@ -137,7 +145,6 @@ public class ReservationServiceImpl implements ReservationService {
         Trip trip = tripRepository.findByIdForUpdate(tripId)
                 .orElseThrow(() -> new ResourceNotFoundException("Trip not found."));
 
-//        JPA Persistence Context get reservation from memory
         // 3. Reload reservation after acquiring the trip lock
         Reservation reservation = reservationRepository.findByIdAndPassengerId(reservationId, passengerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Reservation not found."));
@@ -157,12 +164,12 @@ public class ReservationServiceImpl implements ReservationService {
             throw new BusinessRuleException("Reservations can only be cancelled at least 24 hours before departure.");
         }
 
-        // 6. Cancel reservation
+        // 6. Cancel and flush reservation before recalculating seats
         reservation.setStatus(ReservationStatus.CANCELLED);
+        reservationRepository.saveAndFlush(reservation);
 
         // 7. Recalculate remaining seats
         int reservedSeats = reservationRepository.sumReservedSeats(trip.getId(), ReservationStatus.CONFIRMED);
-
         int remainingSeats = trip.getAvailableSeats() - reservedSeats;
 
         // 8. Reopen trip if seats become available
@@ -170,6 +177,6 @@ public class ReservationServiceImpl implements ReservationService {
             trip.setStatus(TripStatus.PUBLISHED);
         }
 
-        log.info("Reservation cancelled successfully. ID: {}, Trip ID: {}", reservation.getId(),    trip.getId());
+        log.info("Reservation cancelled successfully. ID: {}, Trip ID: {}", reservation.getId(), trip.getId());
     }
 }

@@ -5,7 +5,9 @@
 
 ## Features
 
-- **Driver Management:** Create, retrieve, update, and search for drivers.
+- **Authentication:** Register drivers and passengers with email and password. Protected endpoints use HTTP Basic Authentication.
+- **Authorization:** Role-based access control (DRIVER, PASSENGER) protected by stateless Basic Auth.
+- **Driver Management:** Create, retrieve, update, search, and delete drivers.
 - **Passenger Management:** Manage passenger information and reservation history.
 - **Vehicle Management:** Register and manage vehicles.
 - **Trip Management:** Publish trips with multiple stops and manage their lifecycle.
@@ -13,23 +15,63 @@
 - **Reservation Management:** Book seats, calculate reservation prices, and cancel reservations.
 - **Business Rules:** Validate trip publication, seat availability, reservation conditions, and cancellation deadlines.
 
+## Authentication & Security
+
+EasyDriver uses **stateless HTTP Basic Authentication**. Each protected request must include the `Authorization: Basic <base64credentials>` header, where `<base64credentials>` is the Base64-encoded `email:password`.
+
+### Authentication Endpoints
+
+| Endpoint | Method | Description |
+|:---|:---|:---|
+| `/api/auth/register/driver` | `POST` | Register a new driver account |
+| `/api/auth/register/passenger` | `POST` | Register a new passenger account |
+
+### Security Configuration
+
+- **Authentication mechanism:** HTTP Basic Authentication (`.httpBasic()`)
+- **Stateless:** `SessionCreationPolicy.STATELESS`, no server session
+- **CSRF:** disabled
+- **Password encoding:** BCrypt (cost factor 12)
+- **User details:** `CustomUserDetailsService` loads users by email and grants authorities based on the user role
+- **Passwords:** stored encoded with BCrypt in the `users` table
+
+### Authorization Rules
+
+| Endpoint | Method | Required Role |
+|:---|:---|:---|
+| `/api/drivers/*` | `GET` | any authenticated user |
+| `/api/drivers/*` | `PUT` | `DRIVER` |
+| `/api/drivers/**` | all | `ADMIN` |
+| `/api/passengers/search` | `GET` | any authenticated user |
+| `/api/passengers/*` | `GET`/`PUT`/`DELETE` | `PASSENGER` |
+| `/api/passengers/**` | all | `ADMIN` |
+| `/api/vehicles` | `GET` | `ADMIN` |
+| `/api/vehicles/**` | all | `DRIVER` |
+| `/api/trips/search` | `GET` | `PASSENGER` |
+| `/api/trips/**` | all | `DRIVER` |
+| `/api/auth/**` | all | permitAll |
+| `/api/admin/**` | all | `ADMIN` |
+
+> The `Role` enum defines `DRIVER` and `PASSENGER`. The `ADMIN` role is referenced in the security rules but is not currently present in the `Role` enum.
+
 ## Tech Stack
 
-| Technology         | Purpose                         |
-| ------------------ | ------------------------------- |
-| Java 21            | Programming language            |
-| Spring Boot        | Backend framework               |
-| Spring Web         | REST API                        |
-| Spring Data JPA    | Data persistence                |
-| PostgreSQL         | Relational database             |
-| Liquibase          | Database migrations             |
-| Maven              | Dependency and build management |
-| Docker Compose     | Database containerization       |
-| MapStruct          | Object mapping                  |
-| Lombok             | Boilerplate reduction           |
-| Jakarta Validation | Input validation                |
-| Springdoc OpenAPI  | API documentation               |
-| JUnit 5 & Mockito  | Testing                         |
+| Technology | Purpose |
+|:---|:---|
+| Java 21 | Programming language |
+| Spring Boot | Backend framework |
+| Spring Web | REST API |
+| Spring Security | Authentication & authorization (HTTP Basic) |
+| Spring Data JPA | Data persistence |
+| PostgreSQL | Relational database |
+| Liquibase | Database migrations |
+| Maven | Dependency and build management |
+| Docker Compose | Database containerization |
+| MapStruct | Object mapping |
+| Lombok | Boilerplate reduction |
+| Jakarta Validation | Input validation |
+| Springdoc OpenAPI | API documentation |
+| JUnit 5 & Mockito | Testing |
 
 ## Project Structure
 
@@ -38,16 +80,19 @@ EasyDriver/
 ├── src/
 │   ├── main/
 │   │   ├── java/org/example/easydriver/
-│   │   │   ├── controller/
+│   │   │   ├── config/          # SecurityConfig, JpaAuditingConfig
+│   │   │   ├── controller/      # REST controllers (incl. AuthController)
 │   │   │   ├── dto/
-│   │   │   ├── entity/
-│   │   │   ├── enums/
+│   │   │   │   └── Auth/        # RegisterDriverRequest, RegisterPassengerRequest, RegistrationResponse
+│   │   │   ├── entity/          # User, Driver, Passenger, …
+│   │   │   ├── enums/           # Role, …
 │   │   │   ├── exception/
-│   │   │   ├── mapper/
-│   │   │   ├── repository/
-│   │   │   └── service/
+│   │   │   ├── mapper/          # AuthMapper, …
+│   │   │   ├── repository/      # UserRepository, …
+│   │   │   ├── security/        # CustomUserDetailsService
+│   │   │   └── service/         # AuthService, …
 │   │   └── resources/
-│   │       ├── db/changelog/
+│   │       ├── db/changelog/    # Liquibase migrations (users, …)
 │   │       └── application.yaml
 │   └── test/
 │       └── java/org/example/easydriver/

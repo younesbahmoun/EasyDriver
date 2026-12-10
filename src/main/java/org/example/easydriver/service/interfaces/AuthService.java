@@ -5,9 +5,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 public interface AuthService {
 
-    RegistrationResponse registerDriver(RegisterDriverRequest request);
+    AuthResponse registerDriver(RegisterDriverRequest request);
 
-    RegistrationResponse registerPassenger(RegisterPassengerRequest request);
+    AuthResponse registerPassenger(RegisterPassengerRequest request);
 
     AuthResponse login(LoginRequest request);
 

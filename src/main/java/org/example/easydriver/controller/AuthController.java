@@ -16,13 +16,13 @@ public class AuthController {
     private final AuthService authService;
 
     @PostMapping("/register/driver")
-    public ResponseEntity<RegistrationResponse> registerDriver(@Valid @RequestBody RegisterDriverRequest request) {
+    public ResponseEntity<AuthResponse> registerDriver(@Valid @RequestBody RegisterDriverRequest request) {
 
         return ResponseEntity.status(HttpStatus.CREATED).body(authService.registerDriver(request));
     }
 
     @PostMapping("/register/passenger")
-    public ResponseEntity<RegistrationResponse> registerPassenger(@Valid @RequestBody RegisterPassengerRequest request) {
+    public ResponseEntity<AuthResponse> registerPassenger(@Valid @RequestBody RegisterPassengerRequest request) {
 
         return ResponseEntity.status(HttpStatus.CREATED).body(authService.registerPassenger(request));
     }

@@ -2,6 +2,7 @@ package org.example.easydriver.config;
 
 import lombok.RequiredArgsConstructor;
 import org.example.easydriver.security.CustomUserDetailsService;
+import org.example.easydriver.security.JwtAccessDeniedHandler;
 import org.example.easydriver.security.JwtAuthenticationEntryPoint;
 import org.example.easydriver.security.JwtAuthenticationFilter;
 import org.example.easydriver.security.JwtService;
@@ -27,6 +28,7 @@ public class SecurityConfig {
     private final JwtService jwtService;
     private final CustomUserDetailsService customUserDetailsService;
     private final JwtAuthenticationEntryPoint authenticationEntryPoint;
+    private final JwtAccessDeniedHandler accessDeniedHandler;
 
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -47,6 +49,7 @@ public class SecurityConfig {
                 )
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(authenticationEntryPoint)
+                        .accessDeniedHandler(accessDeniedHandler)
                 )
                 .authorizeHttpRequests(auth -> auth
 
@@ -63,12 +66,18 @@ public class SecurityConfig {
                         .requestMatchers("/api/passengers/**").hasRole("PASSENGER")
 
                         // Vehicle
-                        .requestMatchers(HttpMethod.GET, "/api/vehicles").hasRole("ADMIN")
-                        .requestMatchers("/api/vehicles/**").hasAnyRole("ADMIN", "DRIVER")
+                        .requestMatchers("/api/vehicles/**").hasRole("DRIVER")
 
                         // Trip
                         .requestMatchers(HttpMethod.GET, "/api/trips/search").hasRole("PASSENGER")
-                        .requestMatchers("/api/trips/**").hasRole("DRIVER")
+                        .requestMatchers(HttpMethod.GET, "/api/trips/**").hasRole("DRIVER")
+                        .requestMatchers(HttpMethod.POST, "/api/trips/**").hasRole("DRIVER")
+                        .requestMatchers(HttpMethod.PATCH, "/api/trips/**").hasRole("DRIVER")
+
+                        // Reservation
+                        .requestMatchers(HttpMethod.POST, "/api/reservations/**").hasRole("PASSENGER")
+                        .requestMatchers(HttpMethod.GET, "/api/reservations/**").hasRole("PASSENGER")
+                        .requestMatchers(HttpMethod.PATCH, "/api/reservations/**").hasRole("PASSENGER")
 
                         // All other requests require authentication
                         .anyRequest().authenticated()

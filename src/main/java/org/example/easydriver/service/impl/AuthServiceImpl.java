@@ -1,22 +1,28 @@
 package org.example.easydriver.service.impl;
 
 import lombok.RequiredArgsConstructor;
-import org.example.easydriver.dto.Auth.RegisterDriverRequest;
-import org.example.easydriver.dto.Auth.RegisterPassengerRequest;
-import org.example.easydriver.dto.Auth.RegistrationResponse;
+import org.example.easydriver.dto.Auth.*;
 import org.example.easydriver.entity.Driver;
 import org.example.easydriver.entity.Passenger;
+import org.example.easydriver.entity.RefreshToken;
 import org.example.easydriver.entity.User;
 import org.example.easydriver.enums.Role;
 import org.example.easydriver.exception.DuplicateResourceException;
+import org.example.easydriver.exception.ResourceNotFoundException;
 import org.example.easydriver.mapper.AuthMapper;
 import org.example.easydriver.repository.DriverRepository;
 import org.example.easydriver.repository.PassengerRepository;
 import org.example.easydriver.repository.UserRepository;
+import org.example.easydriver.security.JwtService;
+import org.example.easydriver.security.RefreshTokenService;
 import org.example.easydriver.service.interfaces.AuthService;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
@@ -27,10 +33,13 @@ public class AuthServiceImpl implements AuthService {
     private final PassengerRepository passengerRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthMapper authMapper;
+    private final JwtService jwtService;
+    private final RefreshTokenService refreshTokenService;
+    private final AuthenticationManager authenticationManager;
 
     @Override
     @Transactional
-    public RegistrationResponse registerDriver(RegisterDriverRequest request) {
+    public AuthResponse registerDriver(RegisterDriverRequest request) {
 
         validateEmail(request.email());
 
@@ -53,9 +62,14 @@ public class AuthServiceImpl implements AuthService {
 
         driverRepository.save(driver);
 
-        return new RegistrationResponse(
+        // Issue JWT tokens immediately after registration (auto-login)
+        String accessToken = jwtService.generateAccessToken(user);
+        RefreshToken refreshToken = refreshTokenService.createRefreshToken(user);
+
+        return new AuthResponse(
+                accessToken,
+                refreshToken.getToken(),
                 user.getId(),
-                driver.getId(),
                 user.getEmail(),
                 user.getRole()
         );
@@ -63,7 +77,7 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional
-    public RegistrationResponse registerPassenger(RegisterPassengerRequest request) {
+    public AuthResponse registerPassenger(RegisterPassengerRequest request) {
 
         validateEmail(request.email());
 
@@ -82,12 +96,65 @@ public class AuthServiceImpl implements AuthService {
 
         passengerRepository.save(passenger);
 
-        return new RegistrationResponse(
+        // Issue JWT tokens immediately after registration (auto-login)
+        String accessToken = jwtService.generateAccessToken(user);
+        RefreshToken refreshToken = refreshTokenService.createRefreshToken(user);
+
+        return new AuthResponse(
+                accessToken,
+                refreshToken.getToken(),
                 user.getId(),
-                passenger.getId(),
                 user.getEmail(),
                 user.getRole()
         );
+    }
+
+    // Dans AuthServiceImpl
+    @Transactional
+    @Override
+    public AuthResponse login(LoginRequest request) {
+
+        String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
+
+        authenticationManager.authenticate(
+                new UsernamePasswordAuthenticationToken(normalizedEmail, request.password())
+        );
+
+        User user = userRepository.findByEmailIgnoreCase(normalizedEmail)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
+        String accessToken = jwtService.generateAccessToken(user);
+        RefreshToken refreshToken = refreshTokenService.createRefreshToken(user);
+
+        return new AuthResponse(
+                accessToken,
+                refreshToken.getToken(),
+                user.getId(),
+                user.getEmail(),
+                user.getRole()
+        );
+    }
+
+    @Transactional
+    @Override
+    public AuthResponse refreshToken(RefreshTokenRequest request) {
+        RefreshToken rotatedToken = refreshTokenService.verifyAndRotate(request.refreshToken());
+        User user = rotatedToken.getUser();
+        String newAccessToken = jwtService.generateAccessToken(user);
+
+        return new AuthResponse(
+                newAccessToken,
+                rotatedToken.getToken(),
+                user.getId(),
+                user.getEmail(),
+                user.getRole()
+        );
+    }
+
+    @Transactional
+    @Override
+    public void logout(RefreshTokenRequest request) {
+        refreshTokenService.revokeToken(request.refreshToken());
     }
 
     private void validateEmail(String email) {

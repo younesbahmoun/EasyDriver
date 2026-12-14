@@ -3,7 +3,6 @@ package org.example.easydriver.security;
 import lombok.RequiredArgsConstructor;
 
 import org.example.easydriver.entity.User;
-import org.example.easydriver.exception.ResourceNotFoundException;
 import org.example.easydriver.repository.UserRepository;
 
 import org.springframework.security.core.userdetails.*;
@@ -19,12 +18,12 @@ public class CustomUserDetailsService implements UserDetailsService {
     public UserDetails loadUserByUsername(String email) {
 
         User user = userRepository.findByEmailIgnoreCase(email)
-//                .orElseThrow(() -> new UsernameNotFoundException("User not found"));
-                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+                .orElseThrow(() -> new UsernameNotFoundException("User not found"));
 
         return org.springframework.security.core.userdetails.User
                 .withUsername(user.getEmail())
                 .password(user.getPassword())
+                .disabled(!user.isEnabled())
                 .roles(user.getRole().name())
                 .build();
     }

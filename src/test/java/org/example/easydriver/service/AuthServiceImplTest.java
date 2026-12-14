@@ -1,10 +1,11 @@
 package org.example.easydriver.service;
 
+import org.example.easydriver.dto.Auth.AuthResponse;
 import org.example.easydriver.dto.Auth.RegisterDriverRequest;
 import org.example.easydriver.dto.Auth.RegisterPassengerRequest;
-import org.example.easydriver.dto.Auth.RegistrationResponse;
 import org.example.easydriver.entity.Driver;
 import org.example.easydriver.entity.Passenger;
+import org.example.easydriver.entity.RefreshToken;
 import org.example.easydriver.entity.User;
 import org.example.easydriver.enums.Role;
 import org.example.easydriver.exception.DuplicateResourceException;
@@ -12,6 +13,8 @@ import org.example.easydriver.mapper.AuthMapper;
 import org.example.easydriver.repository.DriverRepository;
 import org.example.easydriver.repository.PassengerRepository;
 import org.example.easydriver.repository.UserRepository;
+import org.example.easydriver.security.JwtService;
+import org.example.easydriver.security.RefreshTokenService;
 import org.example.easydriver.service.impl.AuthServiceImpl;
 import org.example.easydriver.support.MockUsers;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,6 +54,12 @@ class AuthServiceImplTest {
 
     @Mock
     private AuthMapper authMapper;
+
+    @Mock
+    private JwtService jwtService;
+
+    @Mock
+    private RefreshTokenService refreshTokenService;
 
     @InjectMocks
     private AuthServiceImpl authService;
@@ -108,7 +117,7 @@ class AuthServiceImplTest {
     class RegisterDriverTests {
 
         @Test
-        @DisplayName("Should register driver successfully")
+        @DisplayName("Should register driver successfully and issue JWT tokens")
         void shouldRegisterDriverSuccessfully() {
 
             when(userRepository.existsByEmailIgnoreCase(driverRequest.email())).thenReturn(false);
@@ -118,12 +127,18 @@ class AuthServiceImplTest {
             when(userRepository.save(driverUser)).thenReturn(driverUser);
             when(authMapper.toDriver(driverRequest)).thenReturn(driver);
             when(driverRepository.save(driver)).thenReturn(driver);
+            RefreshToken driverRefreshToken = mock(RefreshToken.class);
+            when(driverRefreshToken.getToken()).thenReturn("refresh-token-driver");
+            when(jwtService.generateAccessToken(driverUser)).thenReturn("access-token");
+            when(refreshTokenService.createRefreshToken(driverUser)).thenReturn(driverRefreshToken);
 
-            RegistrationResponse result = authService.registerDriver(driverRequest);
+            AuthResponse result = authService.registerDriver(driverRequest);
 
             assertThat(result).isNotNull();
+            assertThat(result.accessToken()).isEqualTo("access-token");
+            assertThat(result.refreshToken()).isNotNull();
+            assertThat(result.tokenType()).isEqualTo("Bearer");
             assertThat(result.userId()).isEqualTo(1L);
-            assertThat(result.profileId()).isEqualTo(10L);
             assertThat(result.email()).isEqualTo(driverUser.getEmail());
             assertThat(result.role()).isEqualTo(Role.DRIVER);
 
@@ -184,7 +199,7 @@ class AuthServiceImplTest {
     class RegisterPassengerTests {
 
         @Test
-        @DisplayName("Should register passenger successfully")
+        @DisplayName("Should register passenger successfully and issue JWT tokens")
         void shouldRegisterPassengerSuccessfully() {
 
             when(userRepository.existsByEmailIgnoreCase(passengerRequest.email())).thenReturn(false);
@@ -193,12 +208,18 @@ class AuthServiceImplTest {
             when(userRepository.save(passengerUser)).thenReturn(passengerUser);
             when(authMapper.toPassenger(passengerRequest)).thenReturn(passenger);
             when(passengerRepository.save(passenger)).thenReturn(passenger);
+            RefreshToken passengerRefreshToken = mock(RefreshToken.class);
+            when(passengerRefreshToken.getToken()).thenReturn("refresh-token-passenger");
+            when(jwtService.generateAccessToken(passengerUser)).thenReturn("access-token");
+            when(refreshTokenService.createRefreshToken(passengerUser)).thenReturn(passengerRefreshToken);
 
-            RegistrationResponse result = authService.registerPassenger(passengerRequest);
+            AuthResponse result = authService.registerPassenger(passengerRequest);
 
             assertThat(result).isNotNull();
+            assertThat(result.accessToken()).isEqualTo("access-token");
+            assertThat(result.refreshToken()).isNotNull();
+            assertThat(result.tokenType()).isEqualTo("Bearer");
             assertThat(result.userId()).isEqualTo(2L);
-            assertThat(result.profileId()).isEqualTo(20L);
             assertThat(result.email()).isEqualTo(passengerUser.getEmail());
             assertThat(result.role()).isEqualTo(Role.PASSENGER);
 

@@ -1,0 +1,233 @@
+databaseChangeLog:
+
+  - changeSet:
+      id: 008-create-users
+      author: younes
+      changes:
+        - createTable:
+            tableName: users
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_users
+                    nullable: false
+
+              - column:
+                  name: first_name
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: last_name
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: email
+                  type: VARCHAR(150)
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uk_users_email
+
+              - column:
+                  name: phone
+                  type: VARCHAR(20)
+
+              - column:
+                  name: password
+                  type: VARCHAR(255)
+
+              - column:
+                  name: role
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: created_at
+                  type: TIMESTAMP
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+
+  - changeSet:
+      id: 009-add-user-id-to-profiles
+      author: younes
+      changes:
+        - addColumn:
+            tableName: drivers
+            columns:
+              - column:
+                  name: user_id
+                  type: BIGINT
+
+        - addColumn:
+            tableName: passengers
+            columns:
+              - column:
+                  name: user_id
+                  type: BIGINT
+
+  - changeSet:
+      id: 0010-migrate-drivers-to-users
+      author: younes
+      changes:
+        - sql:
+            sql: |
+              INSERT INTO users (
+                  first_name,
+                  last_name,
+                  email,
+                  phone,
+                  role,
+                  created_at,
+                  updated_at
+              )
+              SELECT
+                  first_name,
+                  last_name,
+                  email,
+                  phone,
+                  'DRIVER',
+                  created_at,
+                  updated_at
+              FROM drivers;
+
+        - sql:
+            sql: |
+              UPDATE drivers d
+              SET user_id = u.id
+              FROM users u
+              WHERE u.email = d.email
+                AND u.role = 'DRIVER';
+
+  - changeSet:
+      id: 0011-migrate-passengers-to-users
+      author: younes
+      changes:
+        - sql:
+            sql: |
+              INSERT INTO users (
+                  first_name,
+                  last_name,
+                  email,
+                  phone,
+                  role,
+                  created_at,
+                  updated_at
+              )
+              SELECT
+                  first_name,
+                  last_name,
+                  email,
+                  phone,
+                  'PASSENGER',
+                  created_at,
+                  updated_at
+              FROM passengers;
+
+        - sql:
+            sql: |
+              UPDATE passengers p
+              SET user_id = u.id
+              FROM users u
+              WHERE u.email = p.email
+                AND u.role = 'PASSENGER';
+
+  - changeSet:
+      id: 0012-add-profile-constraints
+      author: younes
+      changes:
+        - addNotNullConstraint:
+            tableName: drivers
+            columnName: user_id
+            columnDataType: BIGINT
+
+        - addNotNullConstraint:
+            tableName: passengers
+            columnName: user_id
+            columnDataType: BIGINT
+
+        - addUniqueConstraint:
+            tableName: drivers
+            columnNames: user_id
+            constraintName: uk_drivers_user
+
+        - addUniqueConstraint:
+            tableName: passengers
+            columnNames: user_id
+            constraintName: uk_passengers_user
+
+        - addForeignKeyConstraint:
+            baseTableName: drivers
+            baseColumnNames: user_id
+            constraintName: fk_drivers_user
+            referencedTableName: users
+            referencedColumnNames: id
+
+        - addForeignKeyConstraint:
+            baseTableName: passengers
+            baseColumnNames: user_id
+            constraintName: fk_passengers_user
+            referencedTableName: users
+            referencedColumnNames: id
+
+  - changeSet:
+      id: 0013-remove-duplicated-driver-columns
+      author: younes
+      changes:
+        - dropColumn:
+            tableName: drivers
+            columnName: first_name
+        - dropColumn:
+            tableName: drivers
+            columnName: last_name
+        - dropColumn:
+            tableName: drivers
+            columnName: email
+        - dropColumn:
+            tableName: drivers
+            columnName: phone
+        - dropColumn:
+            tableName: drivers
+            columnName: created_at
+        - dropColumn:
+            tableName: drivers
+            columnName: updated_at
+
+  - changeSet:
+      id: 0014-remove-duplicated-passenger-columns
+      author: younes
+      changes:
+        - dropColumn:
+            tableName: passengers
+            columnName: first_name
+        - dropColumn:
+            tableName: passengers
+            columnName: last_name
+        - dropColumn:
+            tableName: passengers
+            columnName: email
+        - dropColumn:
+            tableName: passengers
+            columnName: phone
+        - dropColumn:
+            tableName: passengers
+            columnName: created_at
+        - dropColumn:
+            tableName: passengers
+            columnName: updated_at

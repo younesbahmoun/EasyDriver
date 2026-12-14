@@ -1,13 +1,10 @@
 package org.example.easydriver.service.impl;
 
-
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.easydriver.dto.StopPoint.StopPointCreateRequest;
 import org.example.easydriver.dto.Trip.TripCreateRequest;
 import org.example.easydriver.dto.Trip.TripResponse;
-import org.example.easydriver.dto.Trip.TripSearchRequest;
-import org.example.easydriver.dto.Trip.TripSearchResponse;
 import org.example.easydriver.entity.StopPoint;
 import org.example.easydriver.entity.Trip;
 import org.example.easydriver.entity.Vehicle;
@@ -20,11 +17,7 @@ import org.example.easydriver.mapper.TripMapper;
 import org.example.easydriver.repository.ReservationRepository;
 import org.example.easydriver.repository.TripRepository;
 import org.example.easydriver.repository.VehicleRepository;
-import org.example.easydriver.repository.projection.TripSearchProjection;
 import org.example.easydriver.service.interfaces.TripService;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -64,12 +57,9 @@ public class TripServiceImpl implements TripService {
                     stopPoint.setTrip(trip);
                     return stopPoint;
                 })
-//                .toList(); // java 21 : Unmodifiable List
                 .collect(Collectors.toCollection(ArrayList::new));
 
-
-        trip.setStopPoints(stopPoints); // UnsupportedOperationException if use .toList()
-//        trip.setStopPoints(new ArrayList<>(stopPoints));
+        trip.setStopPoints(stopPoints);
 
         Trip savedTrip = tripRepository.save(trip);
 
@@ -151,7 +141,6 @@ public class TripServiceImpl implements TripService {
         for (int i = 1; i < points.size(); i++) {
 
             if (!points.get(i).passageTime().isAfter(points.get(i - 1).passageTime())) {
-
                 throw new BusinessRuleException("Stop point passage times must be strictly increasing.");
             }
         }
@@ -160,57 +149,15 @@ public class TripServiceImpl implements TripService {
     private void validatePrices(List<StopPointCreateRequest> points) {
 
         if (points.getFirst().priceFromDeparture().compareTo(BigDecimal.ZERO) != 0) {
-
             throw new BusinessRuleException("The departure point price must be zero.");
         }
 
         for (int i = 1; i < points.size(); i++) {
 
             if (points.get(i).priceFromDeparture().compareTo(points.get(i - 1).priceFromDeparture()) <= 0) {
-
                 throw new BusinessRuleException("Stop point prices must be strictly increasing.");
             }
         }
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public Page<TripSearchResponse> searchTrips(TripSearchRequest request, int page, int size) {
-
-        if (page < 0 || size < 1 || size > 100) {
-            throw new BusinessRuleException("Invalid pagination parameters.");
-        }
-
-        if (request.departureCity().trim().equalsIgnoreCase(request.arrivalCity().trim())) {
-            throw new BusinessRuleException("Departure city and arrival city must be different.");
-        }
-
-        LocalDateTime startDate = request.date().atStartOfDay();
-        LocalDateTime endDate = request.date().plusDays(1).atStartOfDay();
-
-        Pageable pageable = PageRequest.of(page, size);
-
-        Page<TripSearchProjection> results = tripRepository.searchTrips(
-                request.departureCity(),
-                request.arrivalCity(),
-                startDate,
-                endDate,
-                request.maxPrice(),
-                TripStatus.PUBLISHED,
-                pageable
-        );
-
-        return results.map(result -> new TripSearchResponse(
-                result.getTripId(),
-                result.getVehicleId(),
-                result.getDriverId(),
-                result.getAvailableSeats(),
-                result.getDepartureCity(),
-                result.getArrivalCity(),
-                result.getDepartureTime(),
-                result.getArrivalTime(),
-                result.getSegmentPrice()
-        ));
     }
 
     @Override
@@ -276,6 +223,7 @@ public class TripServiceImpl implements TripService {
 
     private Trip findTripById(Long id) {
 
-        return tripRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Trip not found with id: " + id));
+        return tripRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Trip not found with id: " + id));
     }
 }

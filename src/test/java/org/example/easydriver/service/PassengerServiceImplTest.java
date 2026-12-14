@@ -4,11 +4,13 @@ import org.example.easydriver.dto.Passenger.PassengerCreateRequest;
 import org.example.easydriver.dto.Passenger.PassengerResponse;
 import org.example.easydriver.dto.Passenger.PassengerUpdateRequest;
 import org.example.easydriver.entity.Passenger;
+import org.example.easydriver.entity.User;
 import org.example.easydriver.exception.DuplicateResourceException;
 import org.example.easydriver.exception.ResourceNotFoundException;
 import org.example.easydriver.mapper.PassengerMapper;
 import org.example.easydriver.repository.PassengerRepository;
 import org.example.easydriver.service.impl.PassengerServiceImpl;
+import org.example.easydriver.support.MockUsers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -27,7 +29,9 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
-
+import org.example.easydriver.enums.Role;
+import org.example.easydriver.repository.UserRepository;
+import static org.mockito.ArgumentMatchers.any;
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.STRICT_STUBS)
 @DisplayName("Passenger Service Unit Tests")
@@ -37,12 +41,16 @@ class PassengerServiceImplTest {
     private PassengerRepository passengerRepository;
 
     @Mock
+    private UserRepository userRepository;
+
+    @Mock
     private PassengerMapper passengerMapper;
 
     @InjectMocks
     private PassengerServiceImpl passengerService;
 
     private Passenger passenger;
+    private User mockUser; // authenticated passenger (the "new mock user")
     private PassengerResponse passengerResponse;
 
     private PassengerCreateRequest createRequest;
@@ -50,21 +58,20 @@ class PassengerServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        mockUser = MockUsers.passengerUser();
+        mockUser.setId(1L);
 
         passenger = Passenger.builder()
                 .id(1L)
-                .firstName("Younes")
-                .lastName("Bahmoun")
-                .email("younes@test.com")
-                .phone("0612345678")
+                .user(mockUser)
                 .build();
 
         passengerResponse = new PassengerResponse(
                 1L,
-                "Younes",
-                "Bahmoun",
-                "younes@test.com",
-                "0612345678",
+                mockUser.getFirstName(),
+                mockUser.getLastName(),
+                mockUser.getEmail(),
+                mockUser.getPhone(),
                 LocalDateTime.now(),
                 LocalDateTime.now()
         );
@@ -96,21 +103,25 @@ class PassengerServiceImplTest {
         @DisplayName("Should create passenger successfully")
         void shouldCreatePassengerSuccessfully() {
 
-            when(passengerRepository.existsByEmailIgnoreCase(createRequest.email())).thenReturn(false);
+            when(userRepository.existsByEmailIgnoreCase("younes@test.com")).thenReturn(false);
 
-            when(passengerMapper.toEntity(createRequest)).thenReturn(passenger);
+            when(passengerMapper.toUser(createRequest)).thenReturn(mockUser);
 
-            when(passengerRepository.save(passenger)).thenReturn(passenger);
+            when(userRepository.save(mockUser)).thenReturn(mockUser);
+
+            when(passengerRepository.save(any(Passenger.class))).thenReturn(passenger);
 
             when(passengerMapper.toResponse(passenger)).thenReturn(passengerResponse);
 
             PassengerResponse result = passengerService.create(createRequest);
 
             assertThat(result).isEqualTo(passengerResponse);
+            assertThat(mockUser.getRole()).isEqualTo(Role.PASSENGER);
 
-            verify(passengerRepository).existsByEmailIgnoreCase(createRequest.email());
-            verify(passengerMapper).toEntity(createRequest);
-            verify(passengerRepository).save(passenger);
+            verify(userRepository).existsByEmailIgnoreCase("younes@test.com");
+            verify(passengerMapper).toUser(createRequest);
+            verify(userRepository).save(mockUser);
+            verify(passengerRepository).save(any(Passenger.class));
             verify(passengerMapper).toResponse(passenger);
         }
 
@@ -118,16 +129,16 @@ class PassengerServiceImplTest {
         @DisplayName("Should throw DuplicateResourceException when email already exists")
         void shouldThrowExceptionWhenEmailAlreadyExists() {
 
-            when(passengerRepository.existsByEmailIgnoreCase(createRequest.email())).thenReturn(true);
+            when(userRepository.existsByEmailIgnoreCase("younes@test.com")).thenReturn(true);
 
             assertThatThrownBy(() -> passengerService.create(createRequest))
                     .isInstanceOf(DuplicateResourceException.class)
                     .hasMessageContaining("Passenger email already exists");
 
-            verify(passengerRepository).existsByEmailIgnoreCase(createRequest.email());
+            verify(userRepository).existsByEmailIgnoreCase("younes@test.com");
 
-            verifyNoMoreInteractions(passengerRepository);
-            verifyNoInteractions(passengerMapper);
+            verifyNoMoreInteractions(userRepository);
+            verifyNoInteractions(passengerRepository, passengerMapper);
         }
     }
 
@@ -223,7 +234,7 @@ class PassengerServiceImplTest {
         @DisplayName("Should return passenger when email exists")
         void shouldReturnPassengerWhenEmailExists() {
 
-            when(passengerRepository.findByEmailIgnoreCase("younes@test.com")).thenReturn(Optional.of(passenger));
+            when(passengerRepository.findByUserEmailIgnoreCase("younes@test.com")).thenReturn(Optional.of(passenger));
 
             when(passengerMapper.toResponse(passenger)).thenReturn(passengerResponse);
 
@@ -231,7 +242,7 @@ class PassengerServiceImplTest {
 
             assertThat(result).isEqualTo(passengerResponse);
 
-            verify(passengerRepository).findByEmailIgnoreCase("younes@test.com");
+            verify(passengerRepository).findByUserEmailIgnoreCase("younes@test.com");
             verify(passengerMapper).toResponse(passenger);
         }
 
@@ -239,14 +250,14 @@ class PassengerServiceImplTest {
         @DisplayName("Should throw ResourceNotFoundException when email does not exist")
         void shouldThrowExceptionWhenEmailDoesNotExist() {
 
-            when(passengerRepository.findByEmailIgnoreCase("unknown@test.com")).thenReturn(Optional.empty());
+            when(passengerRepository.findByUserEmailIgnoreCase("unknown@test.com")).thenReturn(Optional.empty());
 
             assertThatThrownBy(() ->
                     passengerService.getByEmail("unknown@test.com"))
                     .isInstanceOf(ResourceNotFoundException.class)
                     .hasMessageContaining("Passenger not found with email");
 
-            verify(passengerRepository).findByEmailIgnoreCase("unknown@test.com");
+            verify(passengerRepository).findByUserEmailIgnoreCase("unknown@test.com");
 
             verifyNoInteractions(passengerMapper);
         }
@@ -266,13 +277,11 @@ class PassengerServiceImplTest {
 
             when(passengerRepository.findById(1L)).thenReturn(Optional.of(passenger));
 
-            when(passengerRepository.existsByEmailIgnoreCaseAndIdNot(updateRequest.email(), 1L)).thenReturn(false);
+            when(userRepository.existsByEmailIgnoreCaseAndIdNot("updated@test.com", mockUser.getId())).thenReturn(false);
 
-            // MapStruct mapper is mocked here.
-            // We verify that the update method is called.
-            doNothing().when(passengerMapper).updateEntity(updateRequest, passenger);
+            doNothing().when(passengerMapper).updateUser(updateRequest, mockUser);
 
-            when(passengerRepository.save(passenger)).thenReturn(passenger);
+            when(userRepository.save(mockUser)).thenReturn(mockUser);
 
             when(passengerMapper.toResponse(passenger)).thenReturn(passengerResponse);
 
@@ -282,10 +291,10 @@ class PassengerServiceImplTest {
 
             verify(passengerRepository).findById(1L);
 
-            verify(passengerRepository).existsByEmailIgnoreCaseAndIdNot(updateRequest.email(), 1L);
+            verify(userRepository).existsByEmailIgnoreCaseAndIdNot("updated@test.com", mockUser.getId());
 
-            verify(passengerMapper).updateEntity(updateRequest, passenger);
-            verify(passengerRepository).save(passenger);
+            verify(passengerMapper).updateUser(updateRequest, mockUser);
+            verify(userRepository).save(mockUser);
             verify(passengerMapper).toResponse(passenger);
         }
 
@@ -295,7 +304,7 @@ class PassengerServiceImplTest {
 
             when(passengerRepository.findById(1L)).thenReturn(Optional.of(passenger));
 
-            when(passengerRepository.existsByEmailIgnoreCaseAndIdNot(updateRequest.email(), 1L)).thenReturn(true);
+            when(userRepository.existsByEmailIgnoreCaseAndIdNot("updated@test.com", mockUser.getId())).thenReturn(true);
 
             assertThatThrownBy(() ->
                     passengerService.update(1L, updateRequest))
@@ -304,8 +313,9 @@ class PassengerServiceImplTest {
 
             verify(passengerRepository).findById(1L);
 
-            verify(passengerRepository).existsByEmailIgnoreCaseAndIdNot(updateRequest.email(), 1L);
+            verify(userRepository).existsByEmailIgnoreCaseAndIdNot("updated@test.com", mockUser.getId());
 
+            verify(userRepository, never()).save(any());
             verifyNoInteractions(passengerMapper);
         }
 
@@ -321,7 +331,7 @@ class PassengerServiceImplTest {
             verify(passengerRepository).findById(99L);
 
             verifyNoMoreInteractions(passengerRepository);
-            verifyNoInteractions(passengerMapper);
+            verifyNoInteractions(userRepository, passengerMapper);
         }
     }
 
@@ -343,6 +353,7 @@ class PassengerServiceImplTest {
 
             verify(passengerRepository).findById(1L);
             verify(passengerRepository).delete(passenger);
+            verify(userRepository).delete(mockUser);
         }
 
         @Test
@@ -355,6 +366,7 @@ class PassengerServiceImplTest {
 
             verify(passengerRepository).findById(99L);
             verify(passengerRepository, never()).delete(any());
+            verify(userRepository, never()).delete(any());
         }
     }
 }

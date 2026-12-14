@@ -4,7 +4,7 @@ spring:
   application:
     name: easydriver
   datasource:
-    url: jdbc:postgresql://localhost:${DB_PORT:5433}/${POSTGRES_DB:easydriver}
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5433}/${POSTGRES_DB:easydriver}
     username: ${POSTGRES_USER}
     password: ${POSTGRES_PASSWORD}
 
@@ -31,5 +31,6 @@ application:
     jwt:
       secret-key: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
       expiration: 900000 # 15 minutes
+#      expiration: 3 # 15 minutes
       refresh-token:
         expiration: 604800000 # 7 jours

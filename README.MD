@@ -5,8 +5,8 @@
 
 ## Features
 
-- **Authentication:** Register drivers and passengers with email and password. Protected endpoints use HTTP Basic Authentication.
-- **Authorization:** Role-based access control (DRIVER, PASSENGER) protected by stateless Basic Auth.
+- **Authentication:** Register drivers and passengers with email and password. Protected endpoints use stateless JWT (JSON Web Token) authentication.
+- **Authorization:** Role-based access control (DRIVER, PAJust one small change: some files in the `.env` and other files were accidentally removed when you updated the README. Please restore them.SSENGER) protected by JWT.
 - **Driver Management:** Create, retrieve, update, search, and delete drivers.
 - **Passenger Management:** Manage passenger information and reservation history.
 - **Vehicle Management:** Register and manage vehicles.
@@ -17,42 +17,61 @@
 
 ## Authentication & Security
 
-EasyDriver uses **stateless HTTP Basic Authentication**. Each protected request must include the `Authorization: Basic <base64credentials>` header, where `<base64credentials>` is the Base64-encoded `email:password`.
+EasyDriver exposes a **stateless, JWT-based authentication** layer. Each protected request must carry a valid Access Token in the `Authorization: Bearer <token>` header. Authentication and authorization are clearly separated.
 
 ### Authentication Endpoints
 
 | Endpoint | Method | Description |
 |:---|:---|:---|
-| `/api/auth/register/driver` | `POST` | Register a new driver account |
-| `/api/auth/register/passenger` | `POST` | Register a new passenger account |
+| `/api/auth/register/driver` | `POST` | Register a new driver account (auto-issues Access + Refresh Token) |
+| `/api/auth/register/passenger` | `POST` | Register a new passenger account (auto-issues Access + Refresh Token) |
+| `/api/auth/login` | `POST` | Email + password → returns Access Token + Refresh Token |
+| `/api/auth/refresh` | `POST` | Renews the Access Token using a valid Refresh Token |
+| `/api/auth/logout` | `POST` | Revokes the Refresh Token |
 
-### Security Configuration
+### Access Token
 
-- **Authentication mechanism:** HTTP Basic Authentication (`.httpBasic()`)
-- **Stateless:** `SessionCreationPolicy.STATELESS`, no server session
-- **CSRF:** disabled
-- **Password encoding:** BCrypt (cost factor 12)
-- **User details:** `CustomUserDetailsService` loads users by email and grants authorities based on the user role
-- **Passwords:** stored encoded with BCrypt in the `users` table
+| Property | Value |
+|:---|:---|
+| Purpose | Access protected endpoints |
+| Contents | User identity (`userId`) and role (`role`) |
+| Lifetime | Short-lived — **15 minutes** (`900000 ms`) |
+| Rejection | Expired, invalid, or disabled user |
+
+### Refresh Token
+
+| Property | Value |
+|:---|:---|
+| Purpose | Renew the Access Token only |
+| Storage | Database table `refresh_tokens` |
+| Lifetime | Long-lived — **7 days** (`604800000 ms`) |
+| Rotation | Mandatory on every renewal (old revoked, new emitted) |
+| Revocation | Possible during logout |
 
 ### Authorization Rules
 
 | Endpoint | Method | Required Role |
 |:---|:---|:---|
 | `/api/drivers/*` | `GET` | any authenticated user |
-| `/api/drivers/*` | `PUT` | `DRIVER` |
-| `/api/drivers/**` | all | `ADMIN` |
-| `/api/passengers/search` | `GET` | any authenticated user |
-| `/api/passengers/*` | `GET`/`PUT`/`DELETE` | `PASSENGER` |
-| `/api/passengers/**` | all | `ADMIN` |
+| `/api/drivers/*` | `POST`/`PUT` | `ADMIN`, `DRIVER` |
+| `/api/drivers/**` | `DELETE` | `ADMIN` |
+| `/api/passengers/*` | `GET` | any authenticated user |
+| `/api/passengers/*` | `POST`/`PUT` | `ADMIN`, `PASSENGER` |
+| `/api/passengers/**` | `DELETE` | `ADMIN` |
 | `/api/vehicles` | `GET` | `ADMIN` |
-| `/api/vehicles/**` | all | `DRIVER` |
+| `/api/vehicles/**` | all | `ADMIN`, `DRIVER` |
 | `/api/trips/search` | `GET` | `PASSENGER` |
 | `/api/trips/**` | all | `DRIVER` |
 | `/api/auth/**` | all | permitAll |
 | `/api/admin/**` | all | `ADMIN` |
 
-> The `Role` enum defines `DRIVER` and `PASSENGER`. The `ADMIN` role is referenced in the security rules but is not currently present in the `Role` enum.
+### Security Configuration
+
+- **Stateless:** `SessionCreationPolicy.STATELESS`, no server session.
+- **CSRF:** disabled.
+- **Password encoding:** BCrypt (cost factor 12).
+- **JWT filter:** `JwtAuthenticationFilter` inserted before `UsernamePasswordAuthenticationFilter`.
+- **User details:** `CustomUserDetailsService` loads users by email and rejects disabled accounts.
 
 ## Tech Stack
 
@@ -61,7 +80,7 @@ EasyDriver uses **stateless HTTP Basic Authentication**. Each protected request 
 | Java 21 | Programming language |
 | Spring Boot | Backend framework |
 | Spring Web | REST API |
-| Spring Security | Authentication & authorization (HTTP Basic) |
+| Spring Security | Authentication & authorization |
 | Spring Data JPA | Data persistence |
 | PostgreSQL | Relational database |
 | Liquibase | Database migrations |
@@ -71,6 +90,7 @@ EasyDriver uses **stateless HTTP Basic Authentication**. Each protected request 
 | Lombok | Boilerplate reduction |
 | Jakarta Validation | Input validation |
 | Springdoc OpenAPI | API documentation |
+| JJWT | JSON Web Token implementation |
 | JUnit 5 & Mockito | Testing |
 
 ## Project Structure
@@ -83,16 +103,16 @@ EasyDriver/
 │   │   │   ├── config/          # SecurityConfig, JpaAuditingConfig
 │   │   │   ├── controller/      # REST controllers (incl. AuthController)
 │   │   │   ├── dto/
-│   │   │   │   └── Auth/        # RegisterDriverRequest, RegisterPassengerRequest, RegistrationResponse
-│   │   │   ├── entity/          # User, Driver, Passenger, …
+│   │   │   │   └── Auth/        # LoginRequest, AuthResponse, Register*, RefreshTokenRequest
+│   │   │   ├── entity/          # User, Driver, Passenger, RefreshToken, …
 │   │   │   ├── enums/           # Role, …
 │   │   │   ├── exception/
 │   │   │   ├── mapper/          # AuthMapper, …
-│   │   │   ├── repository/      # UserRepository, …
-│   │   │   ├── security/        # CustomUserDetailsService
+│   │   │   ├── repository/      # UserRepository, RefreshTokenRepository, …
+│   │   │   ├── security/        # JwtService, JwtAuthenticationFilter, CustomUserDetailsService, RefreshTokenService
 │   │   │   └── service/         # AuthService, …
 │   │   └── resources/
-│   │       ├── db/changelog/    # Liquibase migrations (users, …)
+│   │       ├── db/changelog/    # Liquibase migrations (users, refresh_tokens, …)
 │   │       └── application.yaml
 │   └── test/
 │       └── java/org/example/easydriver/
@@ -134,7 +154,7 @@ Create your local `.env` file from the example:
 cp .env.example .env
 ```
 
-Open `.env` and configure the values according to your local environment.
+Open `.env` and configure the values according to your local environment. Make sure to set a strong `JWT_SECRET` (e.g. `openssl rand -base64 32`).
 
 **Important:**
 
